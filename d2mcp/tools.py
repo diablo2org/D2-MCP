@@ -11,12 +11,16 @@ Groups, in the order they're registered:
 - code       source code of the game and server reconstructions and D2R modding repos (d2moo.py, d2r_json.py)
 - decomp     Ghidra output of Blizzard's binaries (decomp.py)
 - calc       a sandboxed calculator (calc.py)
+- then any group with its own module, tools_<group>.py (see _EXTRA_ORDER)
 """
 
 import asyncio
+import importlib
 import inspect
 import json
+import pkgutil
 import re
+from pathlib import Path
 from typing import Callable, Literal
 
 from . import calc, d2moo, d2r_guide, d2r_json, decomp, table_diff
@@ -24,7 +28,19 @@ from .d2moo import CodeBase
 from .gamedata import D2R_VERSIONS, DEFAULT_VERSION, gamedata
 from .library import format_bytes, library
 
-GROUPS = ("knowledge", "gamedata", "code", "decomp", "calc")
+CORE_GROUPS = ("knowledge", "gamedata", "code", "decomp", "calc")
+# Further groups live in their own modules, d2mcp/tools_<group>.py, each exporting tools() -> list of functions.
+# One that is present is a group; this is the order they register in, and any other tools_*.py follows by name.
+_EXTRA_ORDER = ("modcheck", "archives", "sprites", "dropcalc", "breakpoints", "internals")
+
+
+def _extra_groups() -> tuple[str, ...]:
+    here = [str(Path(__file__).resolve().parent)]
+    found = {m.name[len("tools_"):] for m in pkgutil.iter_modules(here) if m.name.startswith("tools_")}
+    return tuple(g for g in _EXTRA_ORDER if g in found) + tuple(sorted(found - set(_EXTRA_ORDER)))
+
+
+GROUPS = CORE_GROUPS + _extra_groups()
 
 READ_CHUNK = 24_000  # characters of an article returned per read_article call
 DATA_ROW_CHARS = 6000
@@ -687,7 +703,12 @@ def build_tools(codebases: dict[str, CodeBase] | None = None, groups: tuple[str,
         "decomp": _decomp_tools,
         "calc": _calc_tools,
     }
-    return {f.__name__: f for g in GROUPS if g in groups for f in made[g]()}
+    def make(g: str) -> list[Callable]:
+        if g in made:
+            return made[g]()
+        return importlib.import_module(f"{__package__}.tools_{g}").tools()
+
+    return {f.__name__: f for g in GROUPS if g in groups for f in make(g)}
 
 
 def register(mcp, codebases: dict[str, CodeBase] | None = None, groups: tuple[str, ...] = GROUPS,
