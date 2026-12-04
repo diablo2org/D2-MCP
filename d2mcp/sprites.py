@@ -1,7 +1,8 @@
 """
 Legacy Diablo II sprite files, from bytes to frames and back: DC6 (interface and item art), COF (which layers an
-animation has, and how they're drawn) and palettes. DCC, the compressed animation format, is in sprites_dcc.py and
-PNG reading and writing (which needs Pillow) in sprites_png.py.
+animation has, and how they're drawn) and palettes. DCC, the compressed animation format, is in sprites_dcc.py (a
+module nothing here needs, so a build can leave it out) and PNG reading and writing (which needs Pillow) in
+sprites_png.py.
 
 Everything here works on bytes, so the caller decides where a file comes from (disk, an MPQ member, a test):
 

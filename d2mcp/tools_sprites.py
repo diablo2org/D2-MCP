@@ -2,6 +2,9 @@
 The sprites group: tools that read and write Legacy Diablo II sprite files (DC6, DCC, COF) at paths on the machine
 the server runs on. tools() returns them; a host that shouldn't touch local files leaves the group out.
 
+DCC support lives in sprites_dcc.py alone. Without that module everything else works: the tools answer NO_DCC for a
+.dcc file, and png_to_dcc isn't among the tools.
+
 No `from __future__ import annotations` here: the tools' annotations must be real objects.
 """
 
@@ -9,14 +12,21 @@ import inspect
 from pathlib import Path
 from typing import Callable
 
-from . import sprites, sprites_dcc, sprites_png
+from . import sprites, sprites_png
 from .config import DATA_DIR
 from .sprites import COMPONENTS, GAME, MAX_CELL, Frame, SpriteError
+
+try:  # DCC support is a module of its own, which a build may leave out
+    from . import sprites_dcc
+except ImportError:
+    sprites_dcc = None
 
 MAX_FILE = 64 << 20
 MAX_FILES_OUT = 1024
 INFO_FRAMES = 48  # frames listed one by one before sprite_info summarises
 NOTE = f"Format: {GAME}."
+NO_DCC = ("DCC support isn't included in this build (the package has no sprites_dcc module), so DCC files can't be "
+          "read or written here. DC6 and COF files work.")
 
 
 def _read(path: str, what: str = "file") -> bytes:
@@ -226,6 +236,8 @@ def tools() -> list[Callable]:
             name = Path(path).name
             if kind == "cof":
                 return _cof_text(name, data)
+            if kind == "dcc" and sprites_dcc is None:
+                return NO_DCC
             if kind == "dc6":
                 sprite = sprites.decode_dc6(data)
                 dirs, warnings = sprite.directions, sprite.warnings
@@ -285,6 +297,8 @@ def tools() -> list[Callable]:
             kind, data = _load(path)
             if kind == "cof":
                 return "A COF holds no pictures: it lists an animation's layers. Use sprite_info on it, and decode the DCC files of its layers."
+            if kind == "dcc" and sprites_dcc is None:
+                return NO_DCC
             colours, palette_path = _palette(palette, palette_dir)
             shift = _shift(colormap, colormap_index)
             if kind == "dc6":
@@ -404,6 +418,8 @@ def tools() -> list[Callable]:
         extra)."""
         if not sprites_png.available():
             return sprites_png.MISSING
+        if sprites_dcc is None:
+            return NO_DCC
         try:
             colours, palette_path = _palette(palette, palette_dir)
             target = _out_path(out, overwrite, pngs_or_sheet)
@@ -434,4 +450,8 @@ def tools() -> list[Callable]:
         except Exception as e:
             return f"Couldn't encode the DCC: {e}"
 
+    if sprites_dcc is None:
+        for f in (sprite_info, sprite_to_png):
+            f.__doc__ += "\n    This build has no DCC support: DC6 and COF files only, and there is no png_to_dcc."
+        return [sprite_info, sprite_to_png, png_to_dc6]
     return [sprite_info, sprite_to_png, png_to_dc6, png_to_dcc]
