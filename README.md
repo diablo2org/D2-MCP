@@ -55,11 +55,11 @@ The repository holds code only. It ships no game files, data tables or site cont
 - `diff_tables`: what changed in a table between two patches, matched by row key.
 - `game_data_coverage`: which versions and tables are loaded.
 
-**Source code** (reconstructions of the game and servers, and D2R modding repositories)
+**Source code** (game and server reconstructions, 1.14d research specs and Rust reimplementation, and D2R modding repositories)
 
 - `find_symbol`: where a function, struct, enum value or macro is defined.
-- `search_code`: lines containing every word of a query.
-- `read_code`: lines of a file, with a permalink.
+- `search_code`: lines containing every word of a query in code, specs and notes.
+- `read_code`: lines of a file, with a permalink and the source's game version where given.
 - `compare_versions`: a diff between version branches, for a source that has them.
 - `read_d2r_json`: a D2R JSON file (UI layout, item art map, strings) by key.
 - `d2moo_pull_requests`: D2MOO's open pull requests and their diffs.
@@ -162,13 +162,13 @@ The server starts with no data at all. A tool whose data is missing says it isn'
 
 ## Data
 
-Everything lives in the data folder. The first start with background refresh on fetches the knowledge base and clones the code repositories, which takes a few minutes and about 400 MB. After that, a restart loads from disk and fetches nothing: each job records when it last ran in `.refreshed/`, so several servers can share one data folder.
+Everything lives in the data folder. The first start with background refresh on fetches the knowledge base and clones the code repositories, which takes a few minutes and about 500 MB. After that, a restart loads from disk and fetches nothing: each job records when it last ran in `.refreshed/`, so several servers can share one data folder.
 
 | Group | Where the data comes from | Kept in |
 |---|---|---|
 | Knowledge base | Fetched from diablo2.org's public endpoints (`/llms-kb.txt`, `/llms-full.txt`, `/api/kb`, `/api/downloads`), every 6 hours. | `library/` |
 | D2R Data Guide | Clone it yourself: `git clone https://github.com/ThePhrozenKeep/D2R-RotW-DataGuide data/repos/D2R-RotW-DataGuide`. | `repos/` |
-| Source code | Cloned from GitHub (shallow), updated daily: D2MOO, Redivivus, d2hausos, PvPGN, d2-dedicated-server, D2RMM and its mods, D2RVanillaFIles, ModdingDiablo2Resurrected, D2RL-Plugins, SpriteEdit. | `<name>_repo/` |
+| Source code | Shallow GitHub clones, updated daily. Legacy and servers: D2MOO, Redivivus, d2hausos, PvPGN, d2-dedicated-server, [Iblis Codex](https://github.com/CaptainLegbreak/Iblis-Codex) (Legbreak's 1.14d reconstruction, MIT), [d2-114d-codex](https://github.com/Nugwa628/d2-114d-codex) (1.14d specs CC BY 4.0, Ghidra tools MIT, builds on Legbreak's Iblis Codex), [d2gamma](https://github.com/Nugwa628/d2gamma) (1.14d Rust reimplementation, MIT). Resurrected: D2RMM and its mods, D2RVanillaFIles, ModdingDiablo2Resurrected, D2RL-Plugins, SpriteEdit, [d2rAI-toolkit](https://github.com/Nugwa628/d2rAI-toolkit) (engine, format and mechanics notes and Python modding tools, MIT). | `<name>_repo/` |
 | Data tables, Legacy | Your own game files. Nothing is downloaded. See below. | `gamedata/<version>/` |
 | Data tables, Resurrected | Converted from a clone of blizzhackers/d2data. See below. | `gamedata/d2r/`, `gamedata/d2r-base/` |
 | Decompiled binaries | Your own Ghidra output. Nothing is downloaded. See below. | wherever `DECOMP_DIR` points |

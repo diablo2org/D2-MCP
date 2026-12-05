@@ -28,10 +28,13 @@ def instructions() -> str:
         "Tools for Diablo II modding and game-internals questions: diablo2.org (the Phrozen Keep knowledge base, the "
         "site's own pages and the download catalogue), the source code of D2MOO (1.10f game code), Redivivus (all of "
         "1.14d), d2hausos (all of 1.00), PvPGN (the Battle.net/realm server) and d2-dedicated-server, Diablo II: "
-        "Resurrected modding sources (D2RMM and its mods, vanilla D2R JSON files, D2RLoader plugins, SpriteEdit; "
-        "read_d2r_json), the game's data tables (.txt) by patch, Ghidra output of the game's binaries, and a "
-        "calculator. Each group needs its data set up first; a tool whose data is missing says so. Say which game "
-        "version an answer is for: Legacy patches differ, and Resurrected differs from all of them.\n\n"
+        "Resurrected modding sources (D2RMM and its mods, vanilla D2R JSON files, D2RLoader plugins, SpriteEdit, "
+        "d2rai-toolkit's engine and format notes and Python modding tools; read_d2r_json), the game's data tables "
+        "(.txt) by patch, Ghidra output of the game's binaries, and a calculator. For 1.14d, iblis-codex is "
+        "Legbreak's byte-matching Game.exe reconstruction, d2-114d-codex has research specs and Ghidra tools, "
+        "and d2gamma is a Rust reimplementation. Each group needs its data set up first; a tool whose data is "
+        "missing says so. Say which game version an answer is for: Legacy patches differ, and Resurrected differs "
+        "from all of them.\n\n"
         + ("Knowledge base categories, for search_knowledge_base:\n" + categories if categories
            else "The knowledge base isn't downloaded yet.")
     )
