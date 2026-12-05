@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="#tools"><img alt="19 tools" src="https://img.shields.io/badge/tools-19-8f3131?style=for-the-badge"></a>
+  <a href="#tools"><img alt="41 tools" src="https://img.shields.io/badge/tools-41-8f3131?style=for-the-badge"></a>
   <a href="https://github.com/diablo2org/D2-MCP/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/diablo2org/D2-MCP?style=for-the-badge&color=e0731f"></a>
   <a href="pyproject.toml"><img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-3776ab?style=for-the-badge"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2ea44f?style=for-the-badge"></a>
