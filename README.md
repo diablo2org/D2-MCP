@@ -258,6 +258,8 @@ The tests use an empty temporary data folder and no network.
 
 <!-- Add servers here: name, link, one line on what it covers. -->
 
+- [Capybara's D2 Editor](https://github.com/Nugwa628/Capybara-d2-editor) – `capy mcp --profile <id>` serves MCP over stdio to edit, check, render and save `.ds1` maps and create custom `.dt1` tiles.
+
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
