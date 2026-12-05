@@ -363,8 +363,18 @@ class CodeBase:
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def _half_cloned(self) -> bool:
+        """A clone cut off before its checkout (the process stopped mid-clone): only .git, no files."""
+        return self.clone_dir.is_dir() and {p.name for p in self.clone_dir.iterdir()} == {".git"}
+
     async def load_local(self) -> None:
-        """Load the copy on disk without fetching anything: what a restart does."""
+        """Load the copy on disk without fetching anything: what a restart does. A clone cut off part-way is
+        cloned again now, since the next scheduled refresh could be a day away."""
+        if self._half_cloned():
+            log.warning("%s clone is incomplete (no files checked out); cloning it again", self.name)
+            await asyncio.to_thread(shutil.rmtree, self.clone_dir, True)
+            await self.sync()
+            return
         if self.pin and _local_commit(self.clone_dir) != self.pin:
             return  # not the reviewed commit (yet): sync() checks the pin out first
         if self.clone_dir.exists():
