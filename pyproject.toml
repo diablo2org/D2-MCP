@@ -16,6 +16,7 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest"]
+images = ["pillow"]
 
 [project.scripts]
 d2-mcp = "d2mcp.server:main"
