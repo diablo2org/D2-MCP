@@ -1,9 +1,9 @@
 # Fly.io config for the hosted server. Set app and D2MCP_ALLOWED_HOSTS to yours.
-app = "d2-mcp"
+app = "diablo2-mcp"
 primary_region = "iad"
 
 [env]
-  D2MCP_ALLOWED_HOSTS = "mcp.diablo2.org,d2-mcp.fly.dev"
+  D2MCP_ALLOWED_HOSTS = "mcp.diablo2.org,diablo2-mcp.fly.dev"
 
 [[mounts]]
   source = "d2mcp_data"
