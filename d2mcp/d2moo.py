@@ -293,9 +293,14 @@ class CodeBase:
 
     def _load(self) -> None:
         files: dict[str, list[str]] = {}
+        root = self.clone_dir.resolve()
         for path in self.clone_dir.rglob("*"):
             rel = path.relative_to(self.clone_dir)
             if any(part in self.skip_dirs for part in rel.parts[:-1]) or not path.is_file():
+                continue
+            # A repo can hold symlinks (git checks them out as links): never follow one out of the clone, or a
+            # source could serve the server's own files (/proc/self/environ, keys) through read_code.
+            if path.is_symlink() or not path.resolve().is_relative_to(root):
                 continue
             if path.suffix.lower() not in self.extensions or not self._in_scope("/" + rel.as_posix()):
                 continue

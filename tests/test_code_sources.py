@@ -138,3 +138,17 @@ def test_rust_results_put_tests_and_generated_code_last(tmp_path):
 
     assert cb.search("example", limit=1)[0].path == primary
     assert cb.find_symbol("example", limit=1)[0].path == primary
+
+
+def test_symlinks_are_not_followed(tmp_path):
+    outside = tmp_path / "outside.md"
+    outside.write_text("SECRET=1\n", encoding="utf-8")
+    clone = tmp_path / "x_repo"
+    (clone / "docs").mkdir(parents=True)
+    (clone / "docs" / "real.md").write_text("ok\n", encoding="utf-8")
+    (clone / "docs" / "leak.md").symlink_to(outside)
+    (clone / "docs" / "inside.md").symlink_to(clone / "docs" / "real.md")
+    cb = CodeBase("x", "a/b")
+    cb.clone_dir = clone
+    cb._load()
+    assert list(cb.files) == ["docs/real.md"]
