@@ -73,6 +73,14 @@ The repository holds code only. It ships no game files, data tables or site cont
 
 - `calculate`: a sandboxed calculator for odds, expected values, breakpoints and small simulations.
 
+**Sprites** (DC6, DCC and COF files on your own disk; see [docs/sprites.md](docs/sprites.md))
+
+- `sprite_info`: what a sprite or COF holds: directions, frames, sizes, offsets, layers, warnings.
+- `sprite_to_png`: decode a DC6 or DCC to PNG, one frame or a sheet, optionally through a colour-shift table.
+- `png_to_dc6`, `png_to_dcc`: encode PNG frames as a DC6 or DCC against a palette.
+
+Groups beyond the calculator live in their own modules (`d2mcp/tools_<group>.py`) and read files at paths you give them, so a hosted server can leave them out with `groups=`.
+
 ## Install
 
 Needs Python 3.10 or later, and git on the PATH for the source code tools.

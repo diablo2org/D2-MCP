@@ -26,6 +26,7 @@ TOOLS = [
     "find_symbol", "search_code", "read_code", "compare_versions", "read_d2r_json", "d2moo_pull_requests",
     "decomp_search", "decomp_function",
     "calculate",
+    "sprite_info", "sprite_to_png", "png_to_dc6", "png_to_dcc",
 ]
 
 
