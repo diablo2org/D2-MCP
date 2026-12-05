@@ -25,7 +25,7 @@ from .refresh import start_jobs
 from .tools import GROUPS, default_codebases, register
 
 # Groups whose tools take paths on the machine the server runs on. Fine locally; never on a hosted server.
-LOCAL_FILE_GROUPS = ("modcheck", "archives", "sprites")
+LOCAL_FILE_GROUPS = ("modcheck", "archives", "sprites", "saves")
 
 
 def instructions() -> str:

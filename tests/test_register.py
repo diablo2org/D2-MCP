@@ -33,6 +33,7 @@ TOOLS = [
     "drop_chances", "monster_stats", "item_affixes", "hit_chance",
     "frame_breakpoints", "attack_speed",
     "function_across_versions", "function_fingerprint", "function_index_status",
+    "inspect_save",
 ]
 
 

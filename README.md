@@ -112,6 +112,10 @@ The repository holds code only. It ships no game files, data tables or site cont
 - `function_fingerprint`: what the index recorded for one function.
 - `function_index_status`: which versions are indexed.
 
+**Saves** (a character save on your own disk, read with an imported table set's widths; see [docs/saves.md](docs/saves.md))
+
+- `inspect_save`: what a `.d2s` holds: header and checksum, character, progress, mercenary, stats, class skills, and every item for Legacy version 96 saves (Resurrected version 105: all but the item records). Read-only.
+
 Groups beyond the calculator live in their own modules (`d2mcp/tools_<group>.py`) and read files at paths you give them, so a hosted server can leave them out with `groups=`.
 
 ## Install
@@ -178,7 +182,7 @@ D2MCP_ALLOWED_HOSTS=mcp.example.org .venv/bin/python -m d2mcp --http --host 0.0.
 | `D2MCP_HTTP_PATH` | The path MCP is served at; `/` serves it at the bare URL. | `/mcp` |
 | `D2MCP_GROUPS` | The tool groups to offer, comma-separated. | every group except `modcheck`, `archives` and `sprites` |
 
-The mod check, archive and sprite tools read and write files at paths the caller gives, which on a hosted server would be the server's own disk, so they're left out unless you list them. The server is stateless, so it can run several copies behind a load balancer. Clients connect with the URL, for example `claude mcp add --transport http d2 https://mcp.example.org/mcp`.
+The mod check, archive, sprite and save tools read and write files at paths the caller gives, which on a hosted server would be the server's own disk, so they're left out unless you list them. The server is stateless, so it can run several copies behind a load balancer. Clients connect with the URL, for example `claude mcp add --transport http d2 https://mcp.example.org/mcp`.
 
 ## Data
 
@@ -193,6 +197,7 @@ Everything lives in the data folder. The first start with background refresh on 
 | Data tables, Legacy | Your own game files. Nothing is downloaded. See below. | `gamedata/<version>/` |
 | Data tables, Resurrected | Converted from a clone of blizzhackers/d2data. See below. | `gamedata/d2r/`, `gamedata/d2r-base/` |
 | Decompiled binaries | Your own Ghidra output. Nothing is downloaded. See below. | wherever `DECOMP_DIR` points |
+| Saves | Your own `.d2s` files, read where they are; stat widths and item bases from an imported table set. Nothing is downloaded or kept. | nowhere |
 
 ### Data tables
 
