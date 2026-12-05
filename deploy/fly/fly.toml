@@ -4,6 +4,7 @@ primary_region = "iad"
 
 [env]
   D2MCP_ALLOWED_HOSTS = "mcp.diablo2.org,diablo2-mcp.fly.dev"
+  D2MCP_HTTP_PATH = "/"   # MCP at the bare URL, https://mcp.diablo2.org
 
 [[mounts]]
   source = "d2mcp_data"
