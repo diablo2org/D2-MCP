@@ -51,8 +51,23 @@ def test_version_pattern_matches_the_reader():
         assert not pat.fullmatch(v) and not decomp.VERSION_RE.fullmatch(v)
 
 
-def test_script_documents_its_sources():
-    assert "Nugwa628/d2-114d-codex" in JAVA and "Iblis-Codex" in JAVA and "MIT" in JAVA
+def test_script_credits_its_source():
+    assert "Nugwa628/d2-114d-codex" in JAVA and "MIT" in JAVA
+
+
+def test_script_formats_addresses_and_names_as_the_reader_expects():
+    assert 'String.format("%08x", entry.getOffset())' in JAVA  # lowercase hex, at least 8 digits
+    assert 'f.getName().replaceAll("\\\\s", "_")' in JAVA  # a name with whitespace would not match (\S+)
+    # what that cleanup does to a name Ghidra can produce, written out the way the script does it
+    name = re.sub(r"\s", "_", "operator new  [])")
+    assert decomp.HEADER_RE.fullmatch(_line(HEADER, 0x401000, name))
+
+
+def test_two_functions_with_one_name_both_parse():
+    """Ghidra can name a thunk and its target alike; each keeps its own header."""
+    text = _function(0x401000, "Foo", "  return 1;") + _function(0x402000, "Foo", "  return 2;", table_only=True)
+    found = [(m[1], m[2], bool(m[3])) for m in decomp.HEADER_RE.finditer(text)]
+    assert found == [("00401000", "Foo", False), ("00402000", "Foo", True)]
 
 
 def _function(addr: int, name: str, body: str, table_only: bool = False) -> str:
@@ -98,3 +113,8 @@ def test_table_only_and_failed_functions(dump):
     # an address inside a function finds the function that starts at or before it
     assert "FUN_6fc21040" in decomp.function("1.13c", "D2Game.dll", "6fc21060")
     assert "decompilation failed" in decomp.function("1.13c", "D2Game.dll", "6fc21200")
+
+
+def test_script_survives_characters_latin1_cannot_hold():
+    assert "onUnmappableCharacter(CodingErrorAction.REPLACE)" in JAVA
+    assert "ATOMIC_MOVE" in JAVA and "AtomicMoveNotSupportedException" in JAVA

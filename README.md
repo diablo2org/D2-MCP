@@ -201,16 +201,16 @@ Point `DECOMP_DIR` at a folder with one subfolder per game version (`1.09d`, `1.
 /* ==== 6fce44f0 FUN_6fce44f0 ==== */
 ```
 
-That is the address, then the function's name. A function reached only through a function-pointer table can carry `(table-only...)` before the closing `====`; that is optional. The folder is made from your own game files with [scripts/ghidra/ExportForD2MCP.java](scripts/ghidra/ExportForD2MCP.java), a Ghidra script (11 or 12) that writes `<outdir>/<version>/<binary>.c` for each program it runs on, every function in address order under that header. Per patch, in a folder of that patch's DLLs and EXE:
+That is the address, then the function's name. A function that looks reached only through a function-pointer table can carry `(table-only...)` before the closing `====`; that is optional, and the script's detection of it is a heuristic. The folder is made from your own game files with [scripts/ghidra/ExportForD2MCP.java](scripts/ghidra/ExportForD2MCP.java), a Ghidra script (11 or 12) that writes `<outdir>/<version>/<binary>.c` for each program it runs on, every function in address order under that header. Per patch, in a folder of that patch's DLLs and EXE:
 
 ```sh
-/path/to/ghidra/support/analyzeHeadless /path/to/projects D2MCP -import /path/to/1.13c-files \
+/path/to/ghidra/support/analyzeHeadless /path/to/projects D2MCP-1.13c -import /path/to/1.13c-files \
     -scriptPath /path/to/d2-mcp/scripts/ghidra \
     -postScript ExportForD2MCP.java /path/to/dump 1.13c
 export DECOMP_DIR=/path/to/dump
 ```
 
-Expect minutes of analysis per DLL and a few more for `Game.exe`; [scripts/ghidra/README.md](scripts/ghidra/README.md) has the options, re-export, versions and timings. The script is adapted from `tools/ghidra` in [Nugwa628/d2-114d-codex](https://github.com/Nugwa628/d2-114d-codex) (MIT), which builds on Legbreak's [Iblis Codex](https://github.com/CaptainLegbreak/Iblis-Codex) (MIT).
+Expect minutes of analysis per DLL and a few more for `Game.exe`; [scripts/ghidra/README.md](scripts/ghidra/README.md) has the options, re-export, versions and timings. The script is adapted from `tools/ghidra` in [Nugwa628/d2-114d-codex](https://github.com/Nugwa628/d2-114d-codex) (MIT, Copyright (c) 2026 Nugwa). The d2-114d-codex research builds on Legbreak's Iblis Codex (https://github.com/CaptainLegbreak/Iblis-Codex).
 
 ## Use the tools in your own server
 
