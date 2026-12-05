@@ -1,8 +1,9 @@
 """
-The "dropcalc" tool group: exact drop chances, monster stats and affix chances, computed from whichever table set is
-loaded in gamedata (a vanilla patch or a mod). tools() returns the tool functions for register().
+The "dropcalc" tool group: exact drop chances, monster stats, affix chances and the chance to hit, computed from
+whichever table set is loaded in gamedata (a vanilla patch or a mod). tools() returns the tool functions for register().
 
-The logic is in dropcalc.py (treasure classes and the quality roll), dropcalc_monster.py and dropcalc_affix.py.
+The logic is in dropcalc.py (treasure classes and the quality roll), dropcalc_monster.py, dropcalc_affix.py and
+dropcalc_hit.py (the chance-to-hit formula, which takes a monster's level and defence from dropcalc_monster.py).
 """
 
 from typing import Callable
@@ -10,6 +11,7 @@ from typing import Callable
 from . import dropcalc as dc
 from . import dropcalc_affix as da
 from . import dropcalc_data as dd
+from . import dropcalc_hit as dh
 from . import dropcalc_monster as dm
 from .gamedata import gamedata
 
@@ -262,6 +264,12 @@ def _item_affixes(item: str, ilvl: int, quality: str, version: str | None, limit
     return _cut("\n".join(out) + _version_note(t, ("MagicPrefix", "MagicSuffix", "ItemTypes")))
 
 
+def _hit_chance(attack_rating, defense, attacker_level, defender_level, monster, difficulty, players, area, version,
+                target, direction, monster_type, ladder, attack_rating_percent) -> str:
+    return _cut(dh.report(attack_rating, defense, attacker_level, defender_level, monster, difficulty, players, area,
+                          version, target, direction, monster_type, ladder, int(attack_rating_percent or 0)))
+
+
 def tools() -> list[Callable]:
     def drop_chances(source: str, difficulty: str = "hell", players: int = 1, party: int = 1, mf: int = 0,
                      item: str | None = None, quality: str | None = None, version: str | None = None,
@@ -332,4 +340,43 @@ def tools() -> list[Callable]:
         except Exception as e:
             return f"Couldn't work out the affixes: {type(e).__name__}: {e}"
 
-    return [drop_chances, monster_stats, item_affixes]
+    def hit_chance(attack_rating: int | None = None, defense: int | None = None, attacker_level: int | None = None,
+                   defender_level: int | None = None, monster: str | None = None, difficulty: str = "hell",
+                   players: int = 1, area: str | None = None, version: str | None = None, target: int | None = None,
+                   direction: str = "player_vs_monster", monster_type: str = "normal", ladder: bool = True,
+                   attack_rating_percent: int = 0) -> str:
+        """The chance an attack hits, before block, dodge or avoid: 200% x AR / (AR + defence) x attacker level /
+        (attacker level + defender level), worked in the game's own integer order (each step truncates, in 32 bits)
+        and held to 5-95%. Read for this: the 1.10f source (D2MOO) and the 1.14d executable, which agree; 1.13c is
+        assumed the same. 1.09 and earlier use the published formula, with the rounding not checked; Resurrected's
+        code wasn't read. Two ways to use it:
+        By numbers: attack_rating, defense, attacker_level and defender_level; the answer shows each step.
+        Against a monster: monster (a MonStats Id or name, or a super unique), with difficulty, players, area,
+        monster_type (normal, champion, unique, minion) and ladder as monster_stats takes them, gives its level and
+        defence from the version's tables (version: default the server's). Then give attack_rating and
+        attacker_level (your character level); defense or defender_level override the monster's.
+        target: a whole percent. For player_vs_monster the answer is the smallest attack rating that reaches it
+        (found by search on the exact integer formula, and the true minimum in the range searched: ratings up to
+        about 21 million, or 1,048,576 with an attack_rating_percent, past which the game's arithmetic wraps or
+        rounds differently; attack_rating may be left out), or says that nothing in that range reaches it. For monster_vs_player (direction) it is the smallest defence
+        that keeps the monster's chance at or below target.
+        direction: 'player_vs_monster' (default), or 'monster_vs_player': give the player's defense and
+        defender_level (their character level); the monster's attack ratings come from its attacks as monster_stats
+        lists them (a champion's attack rating bonus included), unless attack_rating is given.
+        attack_rating_percent: percent added to the rating first, as the game does (0 if the figure already
+        includes it).
+        Not applied (change the defence or rating you give instead): auras and curses on the target; the
+        defender's armorclass_vs_hth / armorclass_vs_missile bonus on top of its sheet defence; 'ignore target
+        defense' (zeroes a monster's defence, but not a unique, super unique, boss or hireling's) and 'target
+        defense -x%' (x% off, halved against players, bosses, super uniques and hirelings, in full against other
+        monsters); unique monsters' modifiers. A monster's tables are only needed with
+        monster; plain numbers work without any. State the version and the notes."""
+        try:
+            return _hit_chance(attack_rating, defense, attacker_level, defender_level, monster, difficulty, players,
+                               area, version, target, direction, monster_type, ladder, attack_rating_percent)
+        except dd.CalcError as e:
+            return str(e)
+        except Exception as e:
+            return f"Couldn't work out the chance to hit: {type(e).__name__}: {e}"
+
+    return [drop_chances, monster_stats, item_affixes, hit_chance]

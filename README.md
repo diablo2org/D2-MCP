@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="#tools"><img alt="41 tools" src="https://img.shields.io/badge/tools-41-8f3131?style=for-the-badge"></a>
+  <a href="#tools"><img alt="42 tools" src="https://img.shields.io/badge/tools-42-8f3131?style=for-the-badge"></a>
   <a href="https://github.com/diablo2org/D2-MCP/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/diablo2org/D2-MCP?style=for-the-badge&color=e0731f"></a>
   <a href="pyproject.toml"><img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-3776ab?style=for-the-badge"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2ea44f?style=for-the-badge"></a>
@@ -92,11 +92,12 @@ The repository holds code only. It ships no game files, data tables or site cont
 - `sprite_to_png`: decode a DC6 or DCC to PNG, one frame or a sheet, optionally through a colour-shift table.
 - `png_to_dc6`, `png_to_dcc`: encode PNG frames as a DC6 or DCC against a palette.
 
-**Drops** (exact odds from a table set's treasure classes, 1.10 rules onward; see [docs/dropcalc.md](docs/dropcalc.md))
+**Drops** (exact odds from a table set's treasure classes, 1.10 rules onward, and the chance to hit; see [docs/dropcalc.md](docs/dropcalc.md))
 
 - `drop_chances`: what a monster, super unique, boss or treasure class drops and how often, by difficulty, players, party and magic find.
 - `monster_stats`: a monster's life, defence, experience and attacks by difficulty and players.
 - `item_affixes`: which magic or rare affixes an item can roll at an item level, and how likely each is.
+- `hit_chance`: the chance an attack hits, from attack rating, defence and both levels (or a monster's), and the smallest attack rating that reaches a chance.
 
 **Breakpoints** (from your own `animdata.d2` and tables; see [docs/breakpoints.md](docs/breakpoints.md))
 
