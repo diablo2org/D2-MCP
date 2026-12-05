@@ -56,6 +56,24 @@ def test_registers_every_tool_in_order():
     assert all(t.description for t in asyncio.run(mcp.list_tools()))
 
 
+def test_default_public_code_sources():
+    expected = {
+        "iblis-codex": "CaptainLegbreak/Iblis-Codex",
+        "d2-114d-codex": "Nugwa628/d2-114d-codex",
+        "d2gamma": "Nugwa628/d2gamma",
+        "d2rai-toolkit": "Nugwa628/d2rAI-toolkit",
+    }
+    sources = d2mcp.default_codebases()
+    assert {key: sources[key].repo for key in expected} == expected
+    assert sources["d2rai-toolkit"].game == "d2r"
+    mcp = FastMCP("test")
+    d2mcp.register(mcp, groups=("code",))
+    tools = {t.name: t for t in asyncio.run(mcp.list_tools())}
+    for name in ("find_symbol", "search_code", "read_code"):
+        assert expected.keys() <= set(tools[name].inputSchema["properties"]["source"]["enum"])
+    assert "d2rai-toolkit" not in tools["read_d2r_json"].inputSchema["properties"]["source"]["enum"]
+
+
 def test_groups_and_sources():
     mcp = FastMCP("test")
     d2mcp.register(mcp, groups=("calc", "decomp"))
@@ -89,6 +107,7 @@ def test_standalone_server_without_data():
 
 if __name__ == "__main__":
     test_registers_every_tool_in_order()
+    test_default_public_code_sources()
     test_groups_and_sources()
     test_standalone_server_without_data()
     print("ok")

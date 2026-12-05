@@ -8,7 +8,7 @@ this module doesn't use `from __future__ import annotations`: the tools' annotat
 Groups, in the order they're registered:
 - knowledge  diablo2.org's knowledge base and download catalogue (library.py, d2r_guide.py)
 - gamedata   the game's data tables by patch (gamedata.py, table_diff.py)
-- code       source code of the game and server reconstructions and D2R modding repos (d2moo.py, d2r_json.py)
+- code       game and server reconstructions, research specs and D2R modding repos (d2moo.py, d2r_json.py)
 - decomp     Ghidra output of Blizzard's binaries (decomp.py)
 - calc       a sandboxed calculator (calc.py)
 - then any group with its own module, tools_<group>.py (see _EXTRA_ORDER)
@@ -66,8 +66,8 @@ D2R_SOURCES_DOC = """
     .txt; read a JSON file by key with read_d2r_json), 'd2r-howto' (HighTechLowIQ's D2R modding guide: README.md
     walks through mod folders and -mod/-txt, new items with HD graphics, sets, stash tabs, maps, menus, runes, with
     the example mods' files under mods/), 'd2rl-plugins' (eezstreet's D2RLoader plugins for D2R 3.x and the ini
-    options they add) and 'd2r-spriteedit' (eezstreet's SpriteEdit: how D2R's .sprite format is read and
-    written, in C#)."""
+    options they add), 'd2r-spriteedit' (eezstreet's SpriteEdit: how D2R's .sprite format is read and written, in C#)
+    and 'd2rai-toolkit' (Nugwa628's D2R engine, mechanics and format notes in knowledge/ and Python tools in modkit/)."""
 
 DECOMP_DOC = """
     This is Ghidra's decompiled output of Blizzard's own binaries (every DLL and EXE of each patch), not source
@@ -482,6 +482,8 @@ def _code_tools(codebases: dict[str, CodeBase]) -> list[Callable]:
         'd2hausos' (seperaGG's decompilation of all of 1.00, every DLL and EXE, byte-matching; 1.00 only, link it, no credit line) or
         'pvpgn' (PvPGN, the private Battle.net and D2 realm server: bnetd, d2cs, d2dbs, and its conf/ templates) or
         'd2ds' (jaenster's d2-dedicated-server, in Zig: headless d2gs for 1.06b to 1.14d, realmd, d2ingress).
+        For 1.14d, 'iblis-codex' is Legbreak's byte-matching Game.exe reconstruction in C++, 'd2-114d-codex'
+        has Nugwa628's research specs and Ghidra tools, and 'd2gamma' is Nugwa628's Rust reimplementation.
         The Diablo II: Resurrected sources (see search_code) work too, e.g. 'readJson' in 'd2rmm'."""
         cb = _code(source)
         hits = cb.find_symbol(name)
@@ -494,7 +496,9 @@ def _code_tools(codebases: dict[str, CodeBase]) -> list[Callable]:
         """Search the source for lines containing every word of the query (case-insensitive), e.g. 'srvdofunc'.
         Use it for column names from the data files, partial identifiers and comments. path optionally filters, e.g.
         'D2Game/src/SKILLS' (D2MOO), 'D2Client/UI' (Redivivus), 'src/d2cs' (PvPGN), 'apps/realmd' (d2ds) or
-        'Layouts' (d2r-vanilla). source: 'd2moo', 'redivivus', 'd2hausos', 'pvpgn' or 'd2ds', as for find_symbol, or a D2R one below.
+        'Layouts' (d2r-vanilla). Sources are as for find_symbol. For 1.14d, try 'Source/' in 'iblis-codex',
+        'specs/data' in 'd2-114d-codex' for TSV field layouts (also specs for formats, items, treasure, combat
+        and monsters), or 'crates/' in 'd2gamma' for Rust. Cite d2gamma as a reimplementation.
         Returns up to 40 file:line hits."""
         cb = _code(source)
         hits = cb.search(query, path or None)
@@ -507,7 +511,8 @@ def _code_tools(codebases: dict[str, CodeBase]) -> list[Callable]:
 
     @_doc
     def read_code(path: str, start: int, end: int | None = None, source: Source = default) -> str:
-        """Read lines of a source file, numbered, with a GitHub permalink to cite. Up to 300 lines per call.
+        """Read lines of a source file, research spec or modding note, numbered, with a GitHub permalink to cite.
+        Up to 300 lines per call.
         Start a little above a hit for context. source: the one the path came from, as for find_symbol and search_code."""
         cb = _code(source)
         path, body, start, end, total = cb.read(path, start, end)
@@ -558,7 +563,7 @@ def _code_tools(codebases: dict[str, CodeBase]) -> list[Callable]:
 
     tools = [find_symbol, search_code, read_code, compare_versions]
 
-    json_sources = tuple(k for k, cb in codebases.items() if cb.game == "d2r" and k != "d2r-spriteedit")
+    json_sources = tuple(k for k, cb in codebases.items() if cb.game == "d2r" and k not in ("d2r-spriteedit", "d2rai-toolkit"))
     if json_sources:
         json_default = "d2r-vanilla" if "d2r-vanilla" in json_sources else json_sources[0]
 

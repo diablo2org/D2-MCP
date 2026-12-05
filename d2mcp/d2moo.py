@@ -9,13 +9,19 @@ Local, searchable copies of Diablo II source reconstructions:
   d2dbs) that most Legacy private servers run on.
 - d2-dedicated-server (https://github.com/jaenster/d2-dedicated-server), jaenster's headless game server (d2gs for
   1.06b to 1.14d, a native Linux 1.14d port), single-process realm (realmd) and game-traffic ingress, mostly in Zig.
+- Iblis Codex (https://github.com/CaptainLegbreak/Iblis-Codex, MIT), Legbreak's C++ reconstruction of 1.14d
+  Game.exe, which builds byte for byte.
+- d2-114d-codex (https://github.com/Nugwa628/d2-114d-codex), 1.14d research that builds on Legbreak's
+  Iblis Codex. The specs are CC BY 4.0 and the Ghidra tools are MIT.
+- d2gamma (https://github.com/Nugwa628/d2gamma, MIT), a Rust reimplementation of Diablo II LoD 1.14d.
 - Diablo II: Resurrected modding (d2r_codebases, game="d2r"): D2RMM (olegbl/d2rmm, the mod manager: its ModAPI
   typings, docs and its notes on D2R's files), D2RMM's own mods (olegbl/d2rmm.mods, mod.js/mod.json only),
   D2R-vanilla (kainabel666/D2RVanillaFIles: unmodded 2.4-era data/global/ui/layouts, strings and data/hd items,
   uniques, sets, missiles and monsters JSON), D2R-howto (HighTechLowIQ/ModdingDiablo2Resurrected: guides and
   example mods such as new items with their HD graphics JSON), D2RL-plugins (eezstreet's D2RLoader plugins for 3.x)
-  and D2R-SpriteEdit (eezstreet's .sprite importer/exporter: the sprite format in C#). Art-heavy repos are cloned
-  sparse (text files only).
+  and D2R-SpriteEdit (eezstreet's .sprite importer/exporter: the sprite format in C#).
+- d2rAI-toolkit (https://github.com/Nugwa628/d2rAI-toolkit, MIT), Resurrected engine, format and mechanics
+  notes and Python modding tools. Art-heavy and research repos are cloned sparse where possible.
 
 Each is a shallow clone in <data dir>/<name>_repo, updated daily and held in memory so the tools can search it,
 find where symbols are defined, and read files by line. D2MOO's open pull requests (pending fixes and new code)
@@ -36,6 +42,7 @@ import tempfile
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 from .config import DATA_DIR, USER_AGENT
@@ -104,22 +111,42 @@ async def _git(*args: str, cwd: Path | None = None) -> tuple[int, str]:
     return proc.returncode or 0, out.decode(errors="replace").strip()
 
 
+def _scope_pattern(pattern: str) -> re.Pattern[str]:
+    """Translate a rooted sparse pattern to match files in the local copy."""
+    if not pattern.startswith("/"):
+        raise ValueError(f"CodeBase paths must start with '/': {pattern!r}")
+    wildcards = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}
+    parts = re.split(r"((?<=/)\*\*(?:/|$)|[*?])", pattern)
+    body = "".join(wildcards.get(part, re.escape(part)) for part in parts)
+    return re.compile("^" + body + ("" if pattern.endswith("/") else r"\Z"), re.DOTALL)
+
+
 class CodeBase:
     def __init__(self, name: str, repo: str, low_priority: tuple[str, ...] = (), pulls: bool = False,
                  releases: bool = False, extensions: tuple[str, ...] = (), sparse: tuple[str, ...] = (),
-                 game: str = "", note: str = "", versions: tuple[str, ...] = ()) -> None:
+                 game: str = "", note: str = "", versions: tuple[str, ...] = (), *,
+                 paths: tuple[str, ...] = (), skip_dirs: set[str] = SKIP_DIRS) -> None:
         """name: shown in logs and errors. repo: 'owner/name' on GitHub, or 'owner/name.wiki' for a repo's wiki.
-        low_priority: path prefixes (third-party code, tooling) listed after the game code in results. pulls: also
-        keep the open pull requests. releases: also keep the release notes, as the file RELEASES.md.
+        low_priority: path prefixes (third-party code, tooling) listed after the game code in results, with '*'
+        that can span directories. pulls: also keep the open pull requests. releases: also keep the release
+        notes, as the file RELEASES.md.
         extensions: file suffixes to load besides EXTENSIONS ('.ts', '.cs'...). sparse: git sparse-checkout
         patterns, so a repo full of art (sprites, textures) is cloned without its binaries: only matching files'
         blobs are fetched. game: 'd2r' marks a Diablo II: Resurrected source, which the tools label as such. note:
         a line the tools put above every result from it (its version, its author). versions: branches that each hold
         one patch's source ('v1.00', 'v1.01'...); their tips are fetched into the clone as origin/<branch> on every
-        update, so version_diff can compare them."""
+        update, so version_diff can compare them. paths: limit both the sparse checkout and the index to rooted
+        patterns ('/Source/' for a directory, '/docs/*.md' for its immediate files, '/specs/**/*.tsv' for files
+        at any depth). These limits apply to unpacked tarballs too. Giving both paths and sparse raises
+        ValueError. skip_dirs: directory names to omit anywhere in the index, defaulting to SKIP_DIRS. A source
+        can override it to keep files such as Rust's src/bin/."""
+        if paths and sparse:
+            raise ValueError("Give either paths or sparse to CodeBase, not both.")
         self.name = name
         self.extensions = EXTENSIONS | {e.lower() for e in extensions}
-        self.sparse = sparse
+        self.sparse = paths or sparse
+        self._scope_patterns = tuple(_scope_pattern(pattern) for pattern in paths)
+        self.skip_dirs = frozenset(skip_dirs)
         self.game = game
         self.note = note
         self.wiki = repo.endswith(".wiki")
@@ -261,13 +288,18 @@ class CodeBase:
         except Exception as e:  # noqa: BLE001
             log.warning("%s releases update failed, using the cached ones: %s", self.name, e)
 
+    def _in_scope(self, path: str) -> bool:
+        return not self._scope_patterns or any(pattern.match(path) for pattern in self._scope_patterns)
+
     def _load(self) -> None:
         files: dict[str, list[str]] = {}
         for path in self.clone_dir.rglob("*"):
             rel = path.relative_to(self.clone_dir)
-            if any(part in SKIP_DIRS for part in rel.parts) or not path.is_file():
+            if any(part in self.skip_dirs for part in rel.parts[:-1]) or not path.is_file():
                 continue
-            if path.suffix.lower() not in self.extensions or path.stat().st_size > MAX_FILE_SIZE:
+            if path.suffix.lower() not in self.extensions or not self._in_scope("/" + rel.as_posix()):
+                continue
+            if path.stat().st_size > MAX_FILE_SIZE:
                 continue
             files[rel.as_posix()] = path.read_text(encoding="utf-8", errors="replace").splitlines()
         if self.track_releases and self.releases_file.exists():
@@ -367,13 +399,17 @@ class CodeBase:
         # Quoted: D2RVanillaFIles has "Additional Jsons/", and a space would break the markdown link.
         return f"{self.web_url}/blob/{self.commit or 'master'}/{urllib.parse.quote(path)}{anchor}"
 
+    def _is_low_priority(self, path: str) -> bool:
+        return any(fnmatchcase(path, prefix + "*") if "*" in prefix else path.startswith(prefix)
+                   for prefix in self.low_priority)
+
     def _paths(self, path_filter: str | None) -> list[str]:
         paths = sorted(self.files)
         if path_filter:
             f = path_filter.lower().strip("/")
             paths = [p for p in paths if f in p.lower()]
         # Game code first, then docs, then third-party code.
-        return sorted(paths, key=lambda p: (p.startswith(self.low_priority), not p.startswith("source/")))
+        return sorted(paths, key=lambda p: (self._is_low_priority(p), not p.lower().startswith("source/")))
 
     def search(self, text: str, path_filter: str | None = None, limit: int = 40) -> list[Hit]:
         """Case-insensitive search for lines containing every word of the query."""
@@ -405,17 +441,25 @@ class CodeBase:
             ("enum value", re.compile(rf"^\s*{n}\s*(?:=|,|$)")),
             ("declaration", re.compile(rf"\b{n}\s*\(.*\)\s*;")),
         ]
+        rust_fn = re.compile(
+            rf'^\s*(?:(?:pub(?:\([^)]*\))?|const|async|unsafe|extern(?:\s+"[^"]+")?)\s+)*fn\s+{n}\b'
+        )
+        rust_type = re.compile(
+            rf"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:struct|enum|trait|type|union|const|static|macro_rules!)\s+{n}\b"
+        )
+        rust_patterns = [("definition", rust_fn), ("type", rust_type), patterns[-1]]
         rank = {kind: i for i, (kind, _) in enumerate(patterns)}
         hits: list[Hit] = []
         for path in self._paths(None):
+            file_patterns = rust_patterns if path.endswith(".rs") else patterns
             for i, line in enumerate(self.files[path], start=1):
                 if name not in line:
                     continue
-                for kind, rx in patterns:
+                for kind, rx in file_patterns:
                     if rx.search(line):
                         hits.append(Hit(path, i, line.strip()[:200], kind))
                         break
-        hits.sort(key=lambda h: (rank[h.kind], h.path.startswith(self.low_priority)))
+        hits.sort(key=lambda h: (rank[h.kind], self._is_low_priority(h.path)))
         return hits[:limit]
 
     def read(self, path: str, start: int = 1, end: int | None = None, max_lines: int = 300) -> tuple[str, str, int, int, int]:
@@ -451,7 +495,25 @@ d2hausos = CodeBase(
 )
 pvpgn = CodeBase("PvPGN", "pvpgn/pvpgn-server", low_priority=("lib/", "src/json/", "src/compat/", "src/win32/"))
 d2ds = CodeBase("d2-dedicated-server", "jaenster/d2-dedicated-server", low_priority=("test/", "examples/", "webui/", "docs/"))
-codebases = {"d2moo": codebase, "redivivus": redivivus, "d2hausos": d2hausos, "pvpgn": pvpgn, "d2ds": d2ds}
+iblis_codex = CodeBase(
+    "Iblis-Codex", "CaptainLegbreak/Iblis-Codex", paths=("/Source/", "/README.md", "/STATUS.md", "/docs/*.md"),
+    note="Diablo II 1.14d only. Byte-matching Game.exe reconstruction by Legbreak (MIT, "
+         "https://github.com/CaptainLegbreak/Iblis-Codex).",
+)
+d2_114d_codex = CodeBase(
+    "d2-114d-codex", "Nugwa628/d2-114d-codex", paths=("/specs/**/*.md", "/specs/**/*.tsv", "/tools/ghidra/"),
+    extensions=(".tsv", ".java", ".py", ".sh"), low_priority=("tools/ghidra/",),
+    note="Diablo II 1.14d only. Nugwa628's d2-114d-codex specs are CC BY 4.0 and its tools are MIT. "
+         "Builds on Legbreak's Iblis Codex (https://github.com/CaptainLegbreak/Iblis-Codex).",
+)
+d2gamma = CodeBase(
+    "d2gamma", "Nugwa628/d2gamma", paths=("/crates/**/*.rs", "/crates/**/*.md"), extensions=(".rs",),
+    low_priority=("crates/*/tests/", "crates/*/generated.rs", "crates/test-fixtures/", "crates/mp-test/"),
+    skip_dirs=SKIP_DIRS - {"bin"},
+    note="Diablo II LoD 1.14d. Cite Nugwa628's MIT-licensed Rust reimplementation as d2gamma.",
+)
+codebases = {"d2moo": codebase, "redivivus": redivivus, "d2hausos": d2hausos, "pvpgn": pvpgn, "d2ds": d2ds,
+             "iblis-codex": iblis_codex, "d2-114d-codex": d2_114d_codex, "d2gamma": d2gamma}
 # Diablo II: Resurrected modding sources. game="d2r": the tools label each result as D2R, so answers don't mix
 # it up with Legacy.
 d2rmm = CodeBase("D2RMM", "olegbl/d2rmm", extensions=(".ts", ".tsx", ".js"), releases=True, game="d2r",
@@ -463,5 +525,9 @@ d2r_vanilla = CodeBase("D2R-vanilla", "kainabel666/D2RVanillaFIles", game="d2r")
 d2r_howto = CodeBase("D2R-howto", "HighTechLowIQ/ModdingDiablo2Resurrected", sparse=("*.md", "*.json", "*.txt"), game="d2r")
 d2rl_plugins = CodeBase("D2RL-plugins", "eezstreet/D2RL-Plugins", game="d2r")
 d2r_spriteedit = CodeBase("D2R-SpriteEdit", "eezstreet/D2RModding-SpriteEdit", extensions=(".cs",), game="d2r")
+d2rai_toolkit = CodeBase(
+    "d2rAI-toolkit", "Nugwa628/d2rAI-toolkit", paths=("/knowledge/*.md", "/modkit/*.py"), extensions=(".py",),
+    game="d2r",
+)
 d2r_codebases = {"d2rmm": d2rmm, "d2rmm-mods": d2rmm_mods, "d2r-vanilla": d2r_vanilla, "d2r-howto": d2r_howto,
-                 "d2rl-plugins": d2rl_plugins, "d2r-spriteedit": d2r_spriteedit}
+                 "d2rl-plugins": d2rl_plugins, "d2r-spriteedit": d2r_spriteedit, "d2rai-toolkit": d2rai_toolkit}
