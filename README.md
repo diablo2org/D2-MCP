@@ -92,6 +92,12 @@ The repository holds code only. It ships no game files, data tables or site cont
 - `sprite_to_png`: decode a DC6 or DCC to PNG, one frame or a sheet, optionally through a colour-shift table.
 - `png_to_dc6`, `png_to_dcc`: encode PNG frames as a DC6 or DCC against a palette.
 
+**Drops** (exact odds from a table set's treasure classes, 1.10 rules onward; see [docs/dropcalc.md](docs/dropcalc.md))
+
+- `drop_chances`: what a monster, super unique, boss or treasure class drops and how often, by difficulty, players, party and magic find.
+- `monster_stats`: a monster's life, defence, experience and attacks by difficulty and players.
+- `item_affixes`: which magic or rare affixes an item can roll at an item level, and how likely each is.
+
 **Breakpoints** (from your own `animdata.d2` and tables; see [docs/breakpoints.md](docs/breakpoints.md))
 
 - `frame_breakpoints`: a character's, form's or mercenary's FCR, FHR or FBR table.
