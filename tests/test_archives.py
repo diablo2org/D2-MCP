@@ -521,7 +521,7 @@ def test_tools_register_on_a_server_and_never_raise(tmp_path):
         server.add_tool(f)
     listed = asyncio.run(server.list_tools())
     assert [t.name for t in listed] == ["mpq_list", "mpq_read", "mpq_extract", "mpq_create", "read_strings",
-                                        "tbl_to_json", "json_to_tbl", "bin_table_info"]
+                                        "tbl_to_json", "json_to_tbl", "check_strings", "bin_table_info"]
     assert all(t.description and len(t.description) > 200 for t in listed)
     by_name = {t.name: t for t in listed}
     assert by_name["mpq_read"].inputSchema["required"] == ["path", "member"]

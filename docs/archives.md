@@ -12,6 +12,10 @@
 - `tbl_to_json`: turn a `.tbl` into editable JSON, one string per line.
 - `json_to_tbl`: build a `.tbl` from that JSON (or a plain list of `{"key", "text"}`), with the hash table and CRC
   the game checks, and read it back before writing.
+- `check_strings`: check a mod's Resurrected string files (`data/local/lng/strings/*.json`) against the game's own for
+  what crashes the game or breaks its text: printf placeholders that differ from the game's string of the same key,
+  new ids that collide with another string's low 16 bits, missing or empty languages, colour codes cut short. Ends
+  with the next free id.
 - `bin_table_info`: record count and record size of a compiled `.bin` table, loose or inside an MPQ.
 
 ### Data
@@ -45,6 +49,61 @@ library or written in Python here.
 - `.tbl` string tables: the index, hash table and CRC-16 are rebuilt as the game's own files lay them out, so a
   table converted to JSON and back unchanged is the same file byte for byte.
 
+### Checking a mod's strings
+
+`check_strings(mod, vanilla)` takes the mod's `data/local/lng/strings` folder, a mod folder holding `data/local/lng`
+(its `strings` and `strings-legacy` are both read, and a file in `strings-legacy` is compared with the game's
+`strings-legacy` file of that name), or `.json` files, and the game's own the same way, extracted from your install.
+The check is only as complete as the game files you give, so give them all. A `next_string_id.txt` beside the game's
+`strings` folder (or in `data/local/lng` above a `.json` file) starts the search for a free id.
+
+Findings are errors, warnings and notes. An **error** is something the notes this tool rests on say crashes, loses
+records or collides; a **warning** is probably unintended; a **note** is for information. Anything marked
+*heuristic* is this tool's judgement, not from those notes.
+
+- **missing-keys** (error): a mod's file replaces the game's whole file of that name, so a key the game's file has
+  and the mod's lacks shows as its key in game. Grouped per file, with the first few keys.
+- **placeholders** (error): the game formats some strings itself (`%d`, `%s`, `%+d`, `%1$s`, `%*d`, and `%%` for a
+  literal percent sign, which takes no argument), so an override must keep the game's placeholders in the game's
+  order; if the game formats the key itself, a changed `%s` count reads a missing argument and crashes it. The
+  string is compared with the game's string of the same key and language; a positional `%2$d` is compared by its
+  position, and a `*` width or precision takes an argument of its own. The conversions are `s d i u o x X c f e E g
+  G a p n` (the notes name `%d %s %+d %%`; the rest are *heuristic*). A bare `%` followed by a space and a
+  conversion letter (`50% off`) reads as a placeholder, as printf would. Only keys the game has can be compared: a
+  new key's placeholders, and the ones the engine fills in for it, aren't checked.
+- **placeholders-mixed** (warning, *heuristic*): a string that has both positional (`%1$s`) and plain (`%s`)
+  placeholders, when the game's string doesn't.
+- **ids**: the game matches ids by their low 16 bits. A new key, or an override whose id changed, whose id has the
+  low 16 bits of a game string or of another string of the mod, is an error (an id of 4 x 65536 + 45 answers for
+  string 45); an id above 65,535 that collides with nothing is a warning; a key with different ids in different files
+  is a warning (use one id for a key in `strings/` and `strings-legacy/`). An override whose id differs from the
+  game's is a warning (*heuristic*). Ids that aren't whole numbers are errors.
+- **languages**: strings missing a language field the mod's files carry (grouped per file); strings changed in enUS
+  that keep the game's text in another language (the notes say to fill every language you support with your text, or
+  non-English clients show vanilla text that contradicts the mod); languages the game's files have and none of the
+  mod's strings do (a note); empty values when the game's isn't empty, and values that aren't text. The 13 fields are
+  `enUS`, `zhTW`, `deDE`, `esES`, `frFR`, `itIT`, `koKR`, `plPL`, `esMX`, `jaJP`, `ptBR`, `ruRU`, `zhCN`.
+- **duplicate-key** (note): a key more often in a mod file than in the game's file of that name. The game has
+  duplicates of its own; the notes say not to add more.
+- **colour-code** (note, *heuristic*, not from the sources): a U+00FF not followed by `c` and a colour character, a
+  code cut short. The shape of the code is as `archives_tbl` describes it; which colour characters are valid isn't
+  checked.
+- **escape** (note, *heuristic*, not from the sources): the string, once the JSON is read, holds a backslash followed
+  by `n`, `r`, `t`, `u`, `"`, `\` or `/`. That comes from a doubled backslash in the file (`\\n`) and shows as typed;
+  a single one (`\n` in the JSON) is the line break.
+- **Next free id**: counted up from `next_string_id.txt` when there is one (else one above the highest id below
+  65,536 in the game files given), skipping every low 16 bits in use in the game's files and in the mod, and staying
+  below 65,536.
+
+Keys are matched ignoring case. That is the convention of the toolkit the rules come from; it hasn't been verified
+against the game, so a key that differs from the game's only by case is treated as the same key. A string the mod
+leaves exactly as the game has it isn't judged. A file that isn't valid JSON stops the run with its parse error, for
+the mod or for the game's.
+
+The rules are from [Nugwa628/d2rAI-toolkit](https://github.com/Nugwa628/d2rAI-toolkit) (MIT licence), `modkit/strings.py`
+and `knowledge/strings.md`, observed on D2R build 93847; this tool does not read them from the game. The code is
+written here, not copied.
+
 ### Limits
 
 - Not read: MPQ format version 2 and later (later Blizzard games), LZMA and sparse compression, patch files,
@@ -56,6 +115,8 @@ library or written in Python here.
   most 65,535 strings; a key repeated in one file is found at its first entry.
 - Unpacking is pure Python: big extractions are slow, so `mpq_extract` stops after about 100 seconds (or its file
   limit) and says how to carry on.
+- `check_strings` doesn't run the game, and finds only what the rules above describe: no findings means those checks
+  passed. Entries without a `Key` aren't read (as `read_strings`). Classic `.tbl` tables aren't checked.
 - `bin_table_info` reports the header only; the fields of a record aren't decoded.
 - Everything returned is whatever is in the files you point at: say which game version, patch or mod they come
   from.

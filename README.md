@@ -84,6 +84,7 @@ The repository holds code only. It ships no game files, data tables or site cont
 - `mpq_create`: build an MPQ from a folder.
 - `read_strings`: look up or search the game's strings in `.tbl` files or an MPQ.
 - `tbl_to_json`, `json_to_tbl`: convert a string table to editable JSON and back.
+- `check_strings`: check a mod's Resurrected string files against the game's: placeholders that would crash, ids that collide in their low 16 bits, missing languages, broken colour codes; gives the next free id.
 - `bin_table_info`: what a compiled `.bin` data table holds.
 
 **Sprites** (DC6, DCC and COF files on your own disk; see [docs/sprites.md](docs/sprites.md))
