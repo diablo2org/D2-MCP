@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="#tools"><img alt="41 tools" src="https://img.shields.io/badge/tools-41-8f3131?style=for-the-badge"></a>
+  <a href="#tools"><img alt="42 tools" src="https://img.shields.io/badge/tools-42-8f3131?style=for-the-badge"></a>
   <a href="https://github.com/diablo2org/D2-MCP/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/diablo2org/D2-MCP?style=for-the-badge&color=e0731f"></a>
   <a href="pyproject.toml"><img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-3776ab?style=for-the-badge"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2ea44f?style=for-the-badge"></a>
@@ -109,6 +109,10 @@ The repository holds code only. It ships no game files, data tables or site cont
 - `function_fingerprint`: what the index recorded for one function.
 - `function_index_status`: which versions are indexed.
 
+**Saves** (a character save on your own disk, read with an imported table set's widths; see [docs/saves.md](docs/saves.md))
+
+- `inspect_save`: what a `.d2s` holds: header and checksum, character, progress, mercenary, stats, class skills, and every item for Legacy 1.10 to 1.14d (Resurrected: all but the item records). Read-only.
+
 Groups beyond the calculator live in their own modules (`d2mcp/tools_<group>.py`) and read files at paths you give them, so a hosted server can leave them out with `groups=`.
 
 ## Install
@@ -172,6 +176,7 @@ Everything lives in the data folder. The first start with background refresh on 
 | Data tables, Legacy | Your own game files. Nothing is downloaded. See below. | `gamedata/<version>/` |
 | Data tables, Resurrected | Converted from a clone of blizzhackers/d2data. See below. | `gamedata/d2r/`, `gamedata/d2r-base/` |
 | Decompiled binaries | Your own Ghidra output. Nothing is downloaded. See below. | wherever `DECOMP_DIR` points |
+| Saves | Your own `.d2s` files, read where they are; stat widths and item bases from an imported table set. Nothing is downloaded or kept. | nowhere |
 
 ### Data tables
 
