@@ -115,6 +115,7 @@ class MonsterCalc:
             lo, hi, dur = (x + cdiv(attack_bonus * x, 128) for x in (lo, hi, dur))
             elements.append((etype, mode, pct, min(lo, hi), max(lo, hi), dur))
         extra = ""
+        hit = 0                                       # a champion's bonus to its attack rating, in percent
         if s.kind == "champion":
             dmg, hit = self._constant(11), self._constant(10)
             if self.diffs is not None and d < len(self.diffs.rows) and self.diffs.has("ChampionDamageBonus"):
@@ -123,7 +124,7 @@ class MonsterCalc:
             extra = f"+{dmg}% damage, +{hit}% attack rating as a champion"
         return {
             "level": s.level, "life": tuple(life), "defence": self.scaled(m, "AC", "AC", s.base_level, d),
-            "exp": exp, "attacks": attacks, "elements": elements, "extra": extra,
+            "exp": exp, "attacks": attacks, "elements": elements, "extra": extra, "tohit_percent": hit,
         }
 
     def report(self, m: Monster, su: SuperUnique | None, difficulty: int, players: int, area: str | None) -> str:

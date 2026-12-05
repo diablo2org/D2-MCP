@@ -12,14 +12,17 @@ SUNITDMG_IsHitSuccessful (D2Game SUnitDmg.cpp), with MONSTERUNIQUE_CalculatePerc
     chance = 2 * attacker level * factor / (attacker level + defender level)
     chance = clamp(chance, 5, 95)
 
-Every product and quotient is a signed 32-bit integer that truncates towards zero, so each step rounds down and a
-huge attack rating (100 x AR past 2,147,483,647, about 21.5 million) wraps. This module does the same, in that order.
-The game then draws a number 0-99 and hits when it is below the chance; a hit still has to get past block.
+Every product and quotient is a signed 32-bit integer that truncates towards zero, so each step rounds down. With
+no attack rating percent, 100 x toHit wraps once toHit passes 21,474,836; the percent step has its own limits (its
+32-bit product wraps, and above 1,048,576 it divides first and rounds more coarsely). This module does the same, in
+that order, and says when either happens. The game then draws a number 0-99 and hits when it is below the chance; a
+hit still has to get past block.
 
-The same code reads the same in the 1.13c D2Game.dll (as noted in the MXL Capybara calculator) and the 1.14d
-Game.exe (the codex spec). 1.09 and earlier follow the published formula (chance = 200% x AR / (AR + defence) x
-attacker level / (attacker level + defender level), 5-95%), but their code wasn't read here, so the exact rounding
-there is unchecked. Resurrected's code wasn't read: no claim is made for it.
+Read for this: the 1.10f source (D2MOO) and the 1.14d executable (the codex spec), which agree. 1.13c is assumed
+to be the same (the MXL Capybara calculator quotes the same formula from a Median XL 1.13c DLL, which doesn't settle
+the rounding order). 1.09 and earlier follow the published formula (chance = 200% x AR / (AR + defence) x attacker
+level / (attacker level + defender level), 5-95%), but their code wasn't read here, so the exact rounding there is
+unchecked. Resurrected's code wasn't read: no claim is made for it.
 
 Where the rules come from, all public:
 - Nugwa628/d2-114d-codex, specs/combat/hit.md, "Combat - Attack rating, defense, chance to hit, block, avoid"
@@ -28,7 +31,8 @@ Where the rules come from, all public:
 - Nugwa628/d2gamma, crates/d2-sim/src/combat/hit.rs (MIT): the percent helper and the 32-bit order.
 - ThePhrozenKeep/D2MOO (MIT): SUNITDMG_IsHitSuccessful, MONSTERUNIQUE_CalculatePercentage.
 - Nugwa628/MXL-Capybara-hitcalc, source/hitcalc.c (MIT): the search for the smallest attack rating that reaches a
-  chance. That tool also clamps negatives and levels below 1 to 0 and 1 (Median XL's own choice); the game doesn't.
+  chance. That tool's own choices differ from the game's and aren't followed: it clamps negative attack rating and
+  defence to 0 (the game moves them into the other side), and Median XL clamps both levels to 1 or more.
 
 A monster as the target or the attacker comes from dropcalc_monster.py, so its level and defence are what
 monster_stats reports.
@@ -56,19 +60,40 @@ def s32(x: int) -> int:
     return x - (1 << 32) if x & 0x80000000 else x
 
 
+class _Arith:
+    """32-bit arithmetic that notes when a value didn't fit (the game wraps it silently) and when the percent
+    step took its divide-first shortcut."""
+
+    def __init__(self) -> None:
+        self.wrapped = False
+        self.shortcut = False
+
+    def s32(self, x: int) -> int:
+        if not -(1 << 31) <= x < (1 << 31):
+            self.wrapped = True
+        return s32(x)
+
+    def percent_of(self, v: int, p: int, d: int = 100) -> int:
+        """MONSTERUNIQUE_CalculatePercentage: v * p / d, in the game's order of operations, signed 32-bit,
+        truncating. Above 0x100000 (or with a percent above 0x10000) it divides first for large values, which
+        rounds more coarsely than v * p / d; that is the game's behaviour and is reproduced, and noted."""
+        if d == 0 or p == 0:
+            return 0
+        if v <= 0x100000:
+            if p <= 0x10000:
+                return cdiv(self.s32(p * v), d)
+            if d <= (p >> 4):
+                self.shortcut = True
+                return self.s32(v * cdiv(p, d))
+        elif d <= (v >> 4):
+            self.shortcut = True
+            return self.s32(p * cdiv(v, d))
+        return self.s32(cdiv(p * v, d))
+
+
 def percent_of(v: int, p: int, d: int = 100) -> int:
-    """MONSTERUNIQUE_CalculatePercentage: v * p / d, in the game's order of operations (it divides first for
-    large values, which loses precision), signed 32-bit, truncating."""
-    if d == 0:
-        return 0
-    if v <= 0x100000:
-        if p <= 0x10000:
-            return cdiv(s32(p * v), d)
-        if d <= (p >> 4):
-            return s32(v * cdiv(p, d))
-    elif d <= (v >> 4):
-        return s32(p * cdiv(v, d))
-    return s32(cdiv(p * v, d))
+    """MONSTERUNIQUE_CalculatePercentage (see _Arith.percent_of)."""
+    return _Arith().percent_of(v, p, d)
 
 
 @dataclass
@@ -80,11 +105,18 @@ class Hit:
     factor: int             # 100 * toHit / (toHit + defence)
     raw: int                # 2 * factor * attacker level / (attacker level + defender level), before the clamp
     chance: int             # clamped to 5-95
-    wrapped: bool           # 100 * toHit didn't fit in 32 bits
+    wrapped: bool           # some step didn't fit in 32 bits (100 x toHit, or the percent step): the game wraps it
+    shortcut: bool          # the percent step took the game's divide-first shortcut (large values)
 
     @property
     def clamped(self) -> bool:
         return self.raw != self.chance
+
+    @property
+    def exact(self) -> bool:
+        """Whether every step is plain truncating integer arithmetic without a wrap or the shortcut: the range in
+        which the chance never falls as the attack rating rises, so the searches below are guaranteed."""
+        return not (self.wrapped or self.shortcut)
 
 
 def chance_to_hit(attack_rating: int, defence: int, attacker_level: int, defender_level: int, ar_percent: int = 0) -> Hit:
@@ -98,74 +130,89 @@ def chance_to_hit(attack_rating: int, defence: int, attacker_level: int, defende
             raise CalcError(f"The {name} is 0 to {MAX_LEVEL:,}; got {v}.")
     if attacker_level + defender_level == 0:
         raise CalcError("Both levels are 0, which divides by zero (the game would crash). Units in play have level 1 or more.")
-    to_hit = s32(attack_rating + percent_of(attack_rating, ar_percent))
+    a = _Arith()
+    to_hit = a.s32(attack_rating + a.percent_of(attack_rating, ar_percent))
     d = defence
     if d < 0:
-        to_hit = s32(to_hit - d)
+        to_hit = a.s32(to_hit - d)
         d = 0
     if to_hit < 0:
-        d = s32(d - to_hit)
+        d = a.s32(d - to_hit)
         to_hit = 0
     d = max(d, 0)
-    total = s32(to_hit + d)
-    factor = cdiv(s32(100 * to_hit), total) if total else 100
-    raw = cdiv(s32(2 * factor * attacker_level), s32(attacker_level + defender_level))
-    return Hit(attack_rating, to_hit, d, factor, raw, min(max(raw, CLAMP_LOW), CLAMP_HIGH), to_hit > TO_HIT_LIMIT)
+    total = a.s32(to_hit + d)
+    factor = cdiv(a.s32(100 * to_hit), total) if total else 100
+    raw = cdiv(a.s32(2 * factor * attacker_level), a.s32(attacker_level + defender_level))
+    return Hit(attack_rating, to_hit, d, factor, raw, min(max(raw, CLAMP_LOW), CLAMP_HIGH), a.wrapped, a.shortcut)
 
 
-def attack_rating_needed(defence: int, attacker_level: int, defender_level: int, target: int, ar_percent: int = 0):
+@dataclass
+class Needed:
+    """The result of a search. `value` is None when nothing in the searched range reaches the target; `chance` is then
+    the best chance found, at `limit`, the largest value searched."""
+    value: int | None
+    chance: int
+    limit: int
+
+
+def attack_rating_needed(defence: int, attacker_level: int, defender_level: int, target: int, ar_percent: int = 0) -> Needed:
     """The smallest attack rating whose chance to hit is at least `target` percent, by search on the exact integer
-    formula (the chance never falls as the attack rating rises, up to the 32-bit limit). Returns (rating, best):
-    rating is None when even the largest rating the arithmetic holds doesn't reach it, and best is then that chance.
-    For a target of 5 or less any rating works (rating 0 is returned) because 5% is the floor."""
+    formula. The search covers the ratings from 0 up to the largest one whose arithmetic is plain truncating 32-bit
+    integer steps (no wrap, no divide-first shortcut in the percent step: about 21 million with no percent bonus,
+    and no more than 1,048,576 with one), and in that range the chance never falls as the rating rises, so the
+    answer is the true minimum there. `value` is None when that range doesn't reach the target. For a target of 5
+    or less rating 0 is returned, because 5% is the floor."""
     if ar_percent < -100:
         raise CalcError("The attack rating percent can't be below -100.")
 
-    def chance(ar: int) -> int:
-        return chance_to_hit(ar, defence, attacker_level, defender_level, ar_percent).chance
+    def hit(ar: int) -> Hit:
+        return chance_to_hit(ar, defence, attacker_level, defender_level, ar_percent)
 
-    def fits(ar: int) -> bool:
-        return not chance_to_hit(ar, defence, attacker_level, defender_level, ar_percent).wrapped
-
-    if not fits(0):
-        raise CalcError(f"A defence of {defence:,} adds so much to the attack rating that 100 x it overflows 32 bits.")
-    lo, hi = 0, BOUND                          # the largest rating whose 100 x toHit stays inside 32 bits
+    if not hit(0).exact:
+        raise CalcError("These numbers (a very large attack rating percent or a defence far below 0) leave the range of plain "
+                        "32-bit arithmetic even at attack rating 0, where the search is only guaranteed; use hit_chance "
+                        "without a target to evaluate the game's arithmetic directly.")
+    lo, hi = 0, BOUND                          # the largest rating whose arithmetic stays exact
     while lo < hi:
         mid = (lo + hi + 1) // 2
-        if fits(mid):
+        if hit(mid).exact:
             lo = mid
         else:
             hi = mid - 1
     top = lo
-    if chance(top) < target:
-        return None, chance(top)
+    if hit(top).chance < target:
+        return Needed(None, hit(top).chance, top)
     lo, hi = 0, top
     while lo < hi:
         mid = (lo + hi) // 2
-        if chance(mid) >= target:
+        if hit(mid).chance >= target:
             hi = mid
         else:
             lo = mid + 1
-    return lo, chance(lo)
+    return Needed(lo, hit(lo).chance, top)
 
 
-def defence_needed(attack_rating: int, attacker_level: int, defender_level: int, target: int, ar_percent: int = 0):
+def defence_needed(attack_rating: int, attacker_level: int, defender_level: int, target: int, ar_percent: int = 0) -> Needed:
     """The smallest defence (0 or more) that holds the chance to hit to `target` percent or less, by search on the
-    exact formula (the chance never rises as defence does). Returns (defence, chance), or (None, chance at the largest
-    defence taken) when the clamp or rounding keeps the chance above it."""
-    def chance(d: int) -> int:
-        return chance_to_hit(attack_rating, d, attacker_level, defender_level, ar_percent).chance
+    exact formula (the chance never falls as defence rises, while the arithmetic stays exact; the attack rating must
+    be one for which it does). `value` is None when even the largest defence taken (1,000,000,000) leaves the chance
+    above the target, as the 5% floor or rounding can."""
+    def hit(d: int) -> Hit:
+        return chance_to_hit(attack_rating, d, attacker_level, defender_level, ar_percent)
 
-    if chance(BOUND) > target:
-        return None, chance(BOUND)
+    if not hit(0).exact or not hit(BOUND).exact:
+        raise CalcError("This attack rating (with its percent bonus) is too large for the game's plain 32-bit arithmetic, "
+                        "so the defence it needs can't be searched exactly.")
+    if hit(BOUND).chance > target:
+        return Needed(None, hit(BOUND).chance, BOUND)
     lo, hi = 0, BOUND
     while lo < hi:
         mid = (lo + hi) // 2
-        if chance(mid) <= target:
+        if hit(mid).chance <= target:
             hi = mid
         else:
             lo = mid + 1
-    return lo, chance(lo)
+    return Needed(lo, hit(lo).chance, BOUND)
 
 
 # -- a monster as one side -----------------------------------------------------------------------
@@ -178,6 +225,7 @@ class Foe:
     defence: int
     attacks: list[tuple[str, int]]      # (what, attack rating) for each attack the monster has
     notes: list[str]
+    tohit_percent: int = 0              # percent added to its attack rating (a champion's bonus)
 
 
 def foe(t: dd.Tables, source: str, monster_type: str, difficulty: int, players: int, area: str | None, ladder: bool) -> Foe:
@@ -194,7 +242,12 @@ def foe(t: dd.Tables, source: str, monster_type: str, difficulty: int, players: 
     calc = MonsterCalc(t, ladder)
     if calc.rules == "1.10+":
         r = calc.kind(s, players)
-        return Foe(label, r["level"], r["defence"], [(a, th) for a, _, _, th in r["attacks"] if th], list(s.notes))
+        notes = list(s.notes)
+        if r["tohit_percent"]:
+            notes.append(f"a champion's attack rating gets +{r['tohit_percent']}% (MonUMod, scaled by DifficultyLevels) "
+                         "before the roll, as the game applies it")
+        return Foe(label, r["level"], r["defence"], [(a, th) for a, _, _, th in r["attacks"] if th], notes,
+                   r["tohit_percent"])
     if s.kind != "normal":
         raise CalcError("1.09-style tables have no champion, unique or minion bonuses here: use monster_type='normal'.")
     m, sfx = s.monster, DIFF_SUFFIX[difficulty]
@@ -208,12 +261,17 @@ def foe(t: dd.Tables, source: str, monster_type: str, difficulty: int, players: 
 
 
 def _working(h: Hit, alvl: int, dlvl: int, ar_percent: int) -> str:
-    ar = f"{h.attack_rating:,}" + (f" + {ar_percent}% = {h.to_hit:,}" if ar_percent else "")
+    ar = f"{h.attack_rating:,}" + (f" + {ar_percent}% = {s32(h.attack_rating + percent_of(h.attack_rating, ar_percent)):,}"
+                                   if ar_percent else "")
     out = (f"  attack rating {ar} against defence {h.defence:,}: factor 100 x {h.to_hit:,} / ({h.to_hit:,} + {h.defence:,}) = "
            f"{h.factor}%; chance 2 x {h.factor} x {alvl} / ({alvl} + {dlvl}) = {h.raw}%"
            + (f", held to {h.chance}% by the 5-95% clamp" if h.clamped else "") + f". Chance to hit: {h.chance}%.")
     if h.wrapped:
-        out += " 100 x the attack rating doesn't fit in 32 bits: the game wraps it around, so this figure is meaningless."
+        out += (" Some step doesn't fit in 32 bits (100 x the to-hit value, or the percent step's product): the game wraps "
+                "it around, so this figure is the game's arithmetic and not a meaningful chance.")
+    if h.shortcut:
+        out += (" The percent step is past 1,048,576 (or the percent past 65,536), where the game divides first and so "
+                "rounds more coarsely; that is reproduced here.")
     return out
 
 
@@ -268,12 +326,17 @@ def report(attack_rating: int | None, defense: int | None, attacker_level: int |
         if target is not None:
             if target > CLAMP_HIGH:
                 raise CalcError(f"The chance to hit never goes above {CLAMP_HIGH}%, so target {target} can't be reached.")
-            need, best = attack_rating_needed(defence, alvl, dlvl, target, ar_percent)
+            found = attack_rating_needed(defence, alvl, dlvl, target, ar_percent)
+            need = found.value
             if target <= CLAMP_LOW:
                 out.append(f"  Target {target}%: {CLAMP_LOW}% is the floor, so any attack rating reaches it.")
             elif need is None:
-                out.append(f"  Target {target}%: not reachable. The best this arithmetic gives is {best}% (at the largest "
-                           f"attack rating it holds); the levels cap the chance at 2 x {alvl} / ({alvl} + {dlvl}).")
+                cap = 2 * 99 * alvl // (alvl + dlvl) if defence > 0 and (alvl + dlvl) else None
+                why = (f" With a defence above 0 the factor can't reach 100%, so these levels allow at most {cap}%."
+                       if cap is not None and cap < target else
+                       f" The search stops there because past it the arithmetic wraps or takes the divide-first shortcut, "
+                       f"where the chance is no longer guaranteed to rise with the rating.")
+                out.append(f"  Target {target}%: no attack rating up to {found.limit:,} reaches it (best {found.chance}%)." + why)
             else:
                 prev = chance_to_hit(need - 1, defence, alvl, dlvl, ar_percent).chance if need > 0 else None
                 out.append(f"  Target {target}%: the smallest attack rating is {need:,}"
@@ -288,23 +351,27 @@ def report(attack_rating: int | None, defense: int | None, attacker_level: int |
         if attack_rating is None and not rows:
             raise CalcError(f"{head} has no attack rating values (no melee attacks in its tables); give attack_rating.")
         out = [f"Chance to hit, {head} attacking a player (level {dlvl}, defence {defence:,}); Legacy rules, {version_text}."]
-        pc = ar_percent if attack_rating is not None else 0
+        pc = ar_percent if attack_rating is not None else foe_.tohit_percent
         for label, th in rows:
             h = chance_to_hit(th, defence, alvl, dlvl, pc)
             out.append(f"  {label}:" + _working(h, alvl, dlvl, pc)[1:])
             if target is not None:
-                need, ch = defence_needed(th, alvl, dlvl, target, pc)
+                found = defence_needed(th, alvl, dlvl, target, pc)
                 out.append(f"    Defence needed to hold it to {target}% or less: "
-                           + (f"{need:,} (the chance there is {ch}%)." if need is not None
-                              else f"not reachable (still {ch}% at a defence of {BOUND:,}); the 5% floor stops lower targets."))
+                           + (f"{found.value:,} (the chance there is {found.chance}%)." if found.value is not None
+                              else f"not reachable (still {found.chance}% at a defence of {BOUND:,}); the 5% floor stops lower targets."))
         if foe_.level != alvl:
             notes.append("attacker_level replaces the monster's level")
         notes.append("a monster's attack rating is its attack's value in monster_stats (a unit's tohit stat is set from "
                      "it), with +1/16 per extra player in Nightmare/Hell; curses on the monster and its modifiers aren't applied")
     notes.append("the attack rating is taken as given: percent bonuses to it go in attack_rating_percent or are already in "
-                 "the figure; 'ignore target defense' and 'target defense -x%' (which skip bosses, super uniques and "
-                 "unique monsters) change the defence and aren't applied for you; auras and curses on the target "
-                 "(Holy Shield, Decrepify...) are not read")
-    notes.append("this is the first roll only: a hit then has to get past block, dodge, avoid or evade, which have "
-                 "their own chances; a running player is hit without this roll")
+                 "the figure. The defence is taken as given too, so work these out first and pass the result: the "
+                 "armorclass_vs_hth (melee) or armorclass_vs_missile bonus the defender has on top of the defence "
+                 "shown on its sheet; the attacker's 'ignore target defense' (item_ignoretargetac), which makes a monster's "
+                 "defence 0 but not for unique monsters, super uniques, bosses or hirelings; and its 'target defense -x%' "
+                 "(item_fractionaltargetac), which takes x% off the defence (x capped at 100), halved against players, "
+                 "bosses, super uniques and hirelings and in full against other monsters, uniques and champions included. "
+                 "Auras and curses on the target (Holy Shield, Decrepify...) are not read")
+    notes.append("this is the roll only: a hit then has to get past block, dodge, avoid or evade, which have their own "
+                 "chances. A running player defending against a melee attack is hit without this roll (missiles always roll)")
     return "\n".join(out) + "\nNotes: " + "; ".join(notes)
