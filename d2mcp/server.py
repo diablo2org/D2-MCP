@@ -1,22 +1,31 @@
 """
-The standalone server: every tool with the default sources, over stdio. Run it with `python -m d2mcp` or `d2-mcp`.
+The standalone server: every tool with the default sources. Run it with `python -m d2mcp` or `d2-mcp`.
+
+Over stdio by default, for an MCP client on the same machine. With --http it serves MCP over HTTP (streamable HTTP,
+at /mcp) instead, for a hosted server anyone can add by URL. A hosted server leaves out the groups that read and
+write files at paths the caller gives (they would reach the server's own disk), unless D2MCP_GROUPS says otherwise.
 
 Nothing here may print to stdout (that's the MCP channel); logs go to stderr.
 """
 
 from __future__ import annotations
 
+import argparse
 import logging
 import os
 from contextlib import asynccontextmanager
 
 from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
 
 from .config import DATA_DIR
 from .gamedata import gamedata
 from .library import library
 from .refresh import start_jobs
-from .tools import default_codebases, register
+from .tools import GROUPS, default_codebases, register
+
+# Groups whose tools take paths on the machine the server runs on. Fine locally; never on a hosted server.
+LOCAL_FILE_GROUPS = ("modcheck", "archives", "sprites")
 
 
 def instructions() -> str:
@@ -37,9 +46,9 @@ def instructions() -> str:
     )
 
 
-def build_server(refresh: bool | None = None) -> FastMCP:
+def build_server(refresh: bool | None = None, groups: tuple[str, ...] = GROUPS, **settings) -> FastMCP:
     """Load what's on disk and make the server. refresh: run the background downloads (default: on, unless
-    D2MCP_REFRESH=0)."""
+    D2MCP_REFRESH=0). groups: the tool groups to offer. settings: passed to FastMCP (host, port and so on)."""
     if refresh is None:
         refresh = os.environ.get("D2MCP_REFRESH", "1").strip().lower() not in ("0", "false", "no", "off")
     library.load_cache()
@@ -55,15 +64,55 @@ def build_server(refresh: bool | None = None) -> FastMCP:
             for t in tasks:
                 t.cancel()
 
-    mcp = FastMCP("d2", instructions=instructions(), lifespan=lifespan)
-    register(mcp, codebases)
+    mcp = FastMCP("d2", instructions=instructions(), lifespan=lifespan, **settings)
+    register(mcp, codebases, groups=groups)
     return mcp
 
 
+def _env_list(name: str) -> list[str]:
+    return [v.strip() for v in os.environ.get(name, "").split(",") if v.strip()]
+
+
+def http_groups() -> tuple[str, ...]:
+    """The groups a hosted server offers: D2MCP_GROUPS if set (comma-separated), else all but the local-file ones."""
+    wanted = _env_list("D2MCP_GROUPS")
+    if wanted:
+        unknown = sorted(set(wanted) - set(GROUPS))
+        if unknown:
+            raise SystemExit(f"D2MCP_GROUPS: unknown group(s) {', '.join(unknown)}; known: {', '.join(GROUPS)}")
+        return tuple(g for g in GROUPS if g in wanted)
+    return tuple(g for g in GROUPS if g not in LOCAL_FILE_GROUPS)
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(prog="d2-mcp", description="Diablo II modding tools as an MCP server.")
+    parser.add_argument("--http", action="store_true",
+                        help="serve MCP over HTTP at /mcp instead of stdio (a hosted server; see the README)")
+    parser.add_argument("--host", default=os.environ.get("D2MCP_HOST", "127.0.0.1"),
+                        help="address to listen on with --http (default 127.0.0.1, or D2MCP_HOST)")
+    parser.add_argument("--port", type=int, default=int(os.environ.get("D2MCP_PORT", "8000")),
+                        help="port to listen on with --http (default 8000, or D2MCP_PORT)")
+    args = parser.parse_args()
+
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
-    logging.getLogger(__name__).info("Data folder: %s", DATA_DIR)
-    build_server().run()
+    log = logging.getLogger(__name__)
+    log.info("Data folder: %s", DATA_DIR)
+    if not args.http:
+        build_server().run()
+        return
+
+    groups = http_groups()
+    # Behind a proxy the Host header is the public name: list it in D2MCP_ALLOWED_HOSTS (comma-separated, e.g.
+    # mcp.example.org), or the SDK's DNS-rebinding check refuses the requests. Unset: no Host check.
+    hosts = _env_list("D2MCP_ALLOWED_HOSTS")
+    security = TransportSecuritySettings(
+        enable_dns_rebinding_protection=bool(hosts),
+        allowed_hosts=hosts + [f"{h}:*" for h in hosts],
+        allowed_origins=[f"https://{h}" for h in hosts],
+    )
+    log.info("Serving over HTTP on %s:%d/mcp with groups: %s", args.host, args.port, ", ".join(groups))
+    build_server(groups=groups, host=args.host, port=args.port, stateless_http=True, json_response=True,
+                 transport_security=security).run("streamable-http")
 
 
 if __name__ == "__main__":
