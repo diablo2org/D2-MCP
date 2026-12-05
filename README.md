@@ -23,13 +23,15 @@
 </p>
 
 <p align="center">
+  <a href="#use-it-now">Use it now</a> ·
   <a href="#tools">Tools</a> ·
   <a href="#install">Install</a> ·
   <a href="#run">Run</a> ·
   <a href="#data">Data</a> ·
   <a href="#use-the-tools-in-your-own-server">Use in your own server</a> ·
   <a href="#add-a-source">Add a source</a> ·
-  <a href="#other-diablo-ii-mcp-servers">Other D2 MCP servers</a>
+  <a href="#other-diablo-ii-mcp-servers">Other D2 MCP servers</a> ·
+  <a href="#where-it-came-from">Where it came from</a>
 </p>
 
 ---
@@ -37,6 +39,20 @@
 It answers questions such as what a column in a data file does, what a row holds in each patch, where a function is defined in the game's reconstructed source, and what a patch's binary really does. Every result says which game version it's about.
 
 The repository holds code only. It ships no game files, data tables or site content: each group of tools fetches or reads its own data, as set out below.
+
+## Use it now
+
+There's a public server with the data already loaded, free and with no key or sign-in:
+
+```
+https://mcp.diablo2.org
+```
+
+- **Claude (web, desktop, mobile):** Settings → Connectors → Add custom connector, and paste the URL.
+- **Claude Code:** `claude mcp add --transport http d2 https://mcp.diablo2.org`
+- **Any other MCP client:** add it as a remote server using streamable HTTP.
+
+It offers every tool below except the mod check, archive, sprite and save tools, which work on files on your own disk; [install it](#install) locally for those. Your assistant runs the tools, so there's nothing to pay and nothing to set up. The server is read-only.
 
 ## Tools
 
@@ -294,6 +310,10 @@ The tests use an empty temporary data folder and no network.
 <!-- Add servers here: name, link, one line on what it covers. -->
 
 - [Capybara's D2 Editor](https://github.com/Nugwa628/Capybara-d2-editor) – `capy mcp --profile <id>` serves MCP over stdio to edit, check, render and save `.ds1` maps and create custom `.dt1` tiles.
+
+## Where it came from
+
+D2-MCP grew out of DarkWanderer, a Discord bot that answers questions in Diablo II modding and private-server communities. People kept asking it things like what a column in a data file does, which patch changed a skill, or what a function in the game really does, and it kept needing to look things up rather than guess. So it got tools: the knowledge base, the data tables by patch, the reconstructed source and the decompiled binaries. Those tools turned out to be useful to anyone working on the game, so they were split out of the bot into this package, and the bot now uses D2-MCP like any other client.
 
 ## Licence
 
