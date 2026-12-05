@@ -6,7 +6,8 @@
 
 <p align="center">
   <b>Diablo II modding tools as an open-source <a href="https://modelcontextprotocol.io">MCP</a> server.</b><br>
-  Give an assistant things to look up instead of guess, for Legacy Diablo II (1.00 to 1.14d) and Resurrected.
+  Give an assistant things to look up instead of guess, for Legacy Diablo II (1.00 to 1.14d) and Resurrected.<br>
+  Free public server: <code>https://mcp.diablo2.org</code>, no key needed.
 </p>
 
 <p align="center">
@@ -19,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="#install"><img alt="Get started with D2-MCP" src="https://img.shields.io/badge/%E2%96%B6%20Get%20started-D2--MCP-8f3131?style=for-the-badge&labelColor=5c0202" height="44"></a>
+  <a href="#use-it-now"><img alt="Get started with D2-MCP" src="https://img.shields.io/badge/%E2%96%B6%20Get%20started-D2--MCP-8f3131?style=for-the-badge&labelColor=5c0202" height="44"></a>
 </p>
 
 <p align="center">
