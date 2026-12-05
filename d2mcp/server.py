@@ -58,8 +58,18 @@ def build_server(refresh: bool | None = None, groups: tuple[str, ...] = GROUPS, 
     gamedata.load()
     codebases = default_codebases()
 
+    # Over stdio the lifespan runs once, for the whole session. Over stateless HTTP the SDK enters it for every
+    # request, so there the jobs start on the first request and keep running: starting them per request reloaded
+    # every source each time and cancelled the first downloads when the request ended.
+    jobs: list = []
+
     @asynccontextmanager
     async def lifespan(_server: FastMCP):
+        if settings.get("stateless_http"):
+            if not jobs:
+                jobs.extend(start_jobs(codebases, refresh))
+            yield
+            return
         tasks = start_jobs(codebases, refresh)
         try:
             yield
