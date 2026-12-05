@@ -257,6 +257,8 @@ def table_to_tbl(table: StringTable) -> bytes:
 # ----------------------------------------------------------------------
 
 D2R_DEFAULT_LANGUAGE = "enUS"
+# The language fields of an entry, in the order the game's files give them.
+D2R_LANGUAGES = ("enUS", "zhTW", "deDE", "esES", "frFR", "itIT", "koKR", "plPL", "esMX", "jaJP", "ptBR", "ruRU", "zhCN")
 
 
 def parse_d2r_strings(data: bytes) -> list[dict]:

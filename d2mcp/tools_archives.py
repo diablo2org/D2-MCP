@@ -2,7 +2,7 @@
 The "archives" tool group: look inside the game's containers and string files on the user's own disk.
 
 - MPQ archives of the Diablo II era (format version 1): mpq_list, mpq_read, mpq_extract, mpq_create
-- string tables (.tbl) and Resurrected's JSON strings: read_strings, tbl_to_json, json_to_tbl
+- string tables (.tbl) and Resurrected's JSON strings: read_strings, tbl_to_json, json_to_tbl, check_strings
 - compiled tables (.bin): bin_table_info
 
 Every tool here reads (and three write) local paths the caller names, so the group is for a local stdio server; a
@@ -17,12 +17,14 @@ No `from __future__ import annotations` here: the tools' annotations must be rea
 
 import functools
 import os
+import re
 import struct
 import time
 from pathlib import Path
 from typing import Callable
 
 from . import archives_mpq as mpq
+from . import archives_strcheck as strcheck
 from . import archives_tbl as tbl
 from .archives_codecs import CodecError
 
@@ -643,6 +645,60 @@ def read_strings(source: str | list[str], key: str | None = None, search: str | 
     return "\n".join(out)
 
 
+def _d2r_files(source, what: str) -> tuple[list[tuple[str, list[dict]]], int | None]:
+    """The Resurrected strings files in source (as read_strings takes it, or a mod folder holding
+    data/local/lng/strings), and the next id from a next_string_id.txt beside them, if there is one."""
+    items = [source] if isinstance(source, str) else list(source or ())
+    resolved, start = [], None
+    for item in items:
+        p = _path(item)
+        if p.is_dir() and not any(p.glob("*.json")):
+            found = _find_folder(p, ("data", "local", "lng", "strings"))
+            p = found if found is not None else p
+        resolved.append(str(p))
+        for where in (p.parent, p):
+            note = where / "next_string_id.txt"
+            if start is None and note.is_file():
+                numbers = re.findall(r"^\s*(\d+)\s*$", note.read_text(encoding="utf-8-sig", errors="replace"), re.M)
+                start = int(numbers[0]) if numbers else None
+    sources, problems = _load_sources(resolved, None)
+    files = [(s.label, s.d2r) for s in sources if s.d2r is not None]
+    if problems:
+        raise tbl.TblError(f"{what}: " + " ".join(problems))
+    if not files:
+        raise tbl.TblError(f"{what}: no Resurrected strings .json files (give the data/local/lng/strings folder, a "
+                           "mod folder that has it, or .json files)")
+    return files, start
+
+
+@_safe
+def check_strings(mod: str | list[str], vanilla: str | list[str], limit: int = 100) -> str:
+    """Check a mod's Diablo II: Resurrected string files for the mistakes that crash the game or break its text, by
+    comparing them with the game's own. mod: the mod's data/local/lng/strings folder, or a mod folder holding it, or
+    its .json files (a list of paths works). vanilla: the same for the game's own strings, extracted from your
+    install; the check is only as complete as the files given, so give all of them (a mod folder's strings-legacy
+    is a separate run). If a next_string_id.txt sits beside the vanilla strings folder the search for a free id
+    starts from it. limit: findings shown, 1 to 1000 (default 100); the counts are always complete.
+    Checks: placeholders (a string whose printf-style placeholders, %d, %s, %+d, %1$s, differ in number, order or
+    type from the game's string of the same key and language; the game formats some strings itself, and a missing
+    argument crashes it; %% is a literal percent sign and takes none); ids (a new key whose id shares its low 16
+    bits with a string the game or the mod already has, since the game matches ids by the low 16 bits; ids above
+    65,535; one key with different ids in different files); duplicate keys the game's file doesn't have; languages
+    (strings missing a language field the mod's files carry, languages the game has and the mod doesn't, empty or
+    non-text values); colour codes cut short (U+00FF must be followed by 'c' and a colour character); literal
+    backslash sequences. Strings the mod leaves exactly as the game has them are not judged. It ends with the next
+    free id: counting up from next_string_id.txt (or one above the highest id below 65,536), skipping low 16 bits in
+    use, below 65,536.
+    Placeholders are compared with the game's text only for keys the game has; a new key can't be compared, so the
+    engine-filled ones (a %s the game supplies) are not checked. The rules come from Nugwa628/d2rAI-toolkit's notes
+    on build 93847 and are not read from the game itself. Classic .tbl tables are not checked here. No findings
+    means these checks passed, not that the strings work in game."""
+    limit = max(1, min(int(limit), 1000))
+    mod_files, _ = _d2r_files(mod, "mod")
+    game_files, start = _d2r_files(vanilla, "vanilla")
+    return strcheck.report(strcheck.check(mod_files, game_files, start), limit)
+
+
 @_safe
 def tbl_to_json(path: str, out: str, overwrite: bool = False) -> str:
     """Convert a Diablo II string table (.tbl) on the local disk to a JSON file that can be edited and turned back
@@ -744,4 +800,5 @@ def bin_table_info(path: str, member: str | None = None) -> str:
 
 def tools() -> list[Callable]:
     """The group's tools, in the order to register them."""
-    return [mpq_list, mpq_read, mpq_extract, mpq_create, read_strings, tbl_to_json, json_to_tbl, bin_table_info]
+    return [mpq_list, mpq_read, mpq_extract, mpq_create, read_strings, tbl_to_json, json_to_tbl, check_strings,
+            bin_table_info]
