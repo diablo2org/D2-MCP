@@ -515,3 +515,8 @@ def test_type_equivalence_with_a_cycle(tables):
     t, _ = sv.find_tables(V, "legacy")
     t.types.update({"aaa": ("bbb", ""), "bbb": ("aaa", "ccc"), "ccc": ("", "")})
     assert t.is_type("aaa", "ccc") and not t.is_type("aaa", "weap")
+
+
+def test_hosted_server_leaves_saves_out():
+    from d2mcp.server import LOCAL_FILE_GROUPS
+    assert "saves" in LOCAL_FILE_GROUPS
