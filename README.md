@@ -73,6 +73,11 @@ The repository holds code only. It ships no game files, data tables or site cont
 
 - `calculate`: a sandboxed calculator for odds, expected values, breakpoints and small simulations.
 
+**Mod check** (a mod's tables on your own disk; see [docs/modcheck.md](docs/modcheck.md))
+
+- `mod_changes`: what a mod's tables change from a vanilla version, table by table or row by row.
+- `lint_tables`: what's broken in a set of tables: bad references, malformed cells, column and row problems.
+
 **Archives** (MPQ archives and string tables on your own disk; see [docs/archives.md](docs/archives.md))
 
 - `mpq_list`, `mpq_read`, `mpq_extract`: list an MPQ, read one file in it, or extract files by name or pattern.
