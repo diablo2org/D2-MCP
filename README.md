@@ -79,6 +79,11 @@ The repository holds code only. It ships no game files, data tables or site cont
 - `sprite_to_png`: decode a DC6 or DCC to PNG, one frame or a sheet, optionally through a colour-shift table.
 - `png_to_dc6`, `png_to_dcc`: encode PNG frames as a DC6 or DCC against a palette.
 
+**Breakpoints** (from your own `animdata.d2` and tables; see [docs/breakpoints.md](docs/breakpoints.md))
+
+- `frame_breakpoints`: a character's, form's or mercenary's FCR, FHR or FBR table.
+- `attack_speed`: frames per attack for a character, weapon and skill, and the IAS breakpoints.
+
 Groups beyond the calculator live in their own modules (`d2mcp/tools_<group>.py`) and read files at paths you give them, so a hosted server can leave them out with `groups=`.
 
 ## Install

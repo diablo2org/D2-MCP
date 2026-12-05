@@ -27,6 +27,7 @@ TOOLS = [
     "decomp_search", "decomp_function",
     "calculate",
     "sprite_info", "sprite_to_png", "png_to_dc6", "png_to_dcc",
+    "frame_breakpoints", "attack_speed",
 ]
 
 
