@@ -86,6 +86,7 @@ The repository holds code only. It ships no game files, data tables or site cont
 - `tbl_to_json`, `json_to_tbl`: convert a string table to editable JSON and back.
 - `check_strings`: check a mod's Resurrected string files against the game's: placeholders that would crash, ids that collide in their low 16 bits, missing languages, broken colour codes; gives the next free id.
 - `bin_table_info`: what a compiled `.bin` data table holds.
+- `read_bin_table`: a compiled `.bin` table's records field by field, with the 1.14d layouts from d2-114d-codex.
 
 **Sprites** (DC6, DCC and COF files on your own disk; see [docs/sprites.md](docs/sprites.md))
 
@@ -187,6 +188,7 @@ Everything lives in the data folder. The first start with background refresh on 
 |---|---|---|
 | Knowledge base | Fetched from diablo2.org's public endpoints (`/llms-kb.txt`, `/llms-full.txt`, `/api/kb`, `/api/downloads`), every 6 hours. | `library/` |
 | D2R Data Guide | Clone it yourself: `git clone https://github.com/ThePhrozenKeep/D2R-RotW-DataGuide data/repos/D2R-RotW-DataGuide`. | `repos/` |
+| 1.14d `.bin` field layouts | Clone it yourself: `git clone https://github.com/Nugwa628/d2-114d-codex data/repos/d2-114d-codex` (specs CC BY 4.0, read in place; builds on Legbreak's [Iblis Codex](https://github.com/CaptainLegbreak/Iblis-Codex)). Only `read_bin_table` uses it. | `repos/` |
 | Source code | Shallow GitHub clones, updated daily. Legacy and servers: D2MOO, Redivivus, d2hausos, PvPGN, d2-dedicated-server, [Iblis Codex](https://github.com/CaptainLegbreak/Iblis-Codex) (Legbreak's 1.14d reconstruction, MIT), [d2-114d-codex](https://github.com/Nugwa628/d2-114d-codex) (1.14d specs CC BY 4.0, Ghidra tools MIT, builds on Legbreak's Iblis Codex), [d2gamma](https://github.com/Nugwa628/d2gamma) (1.14d Rust reimplementation, MIT). Resurrected: D2RMM and its mods, D2RVanillaFIles, ModdingDiablo2Resurrected, D2RL-Plugins, SpriteEdit, [d2rAI-toolkit](https://github.com/Nugwa628/d2rAI-toolkit) (engine, format and mechanics notes and Python modding tools, MIT). | `<name>_repo/` |
 | Data tables, Legacy | Your own game files. Nothing is downloaded. See below. | `gamedata/<version>/` |
 | Data tables, Resurrected | Converted from a clone of blizzhackers/d2data. See below. | `gamedata/d2r/`, `gamedata/d2r-base/` |
