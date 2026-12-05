@@ -164,6 +164,22 @@ Settings are environment variables:
 
 The server starts with no data at all. A tool whose data is missing says it isn't set up.
 
+## Host it
+
+`--http` serves the same tools over HTTP (MCP's streamable HTTP transport, at `/mcp`), so people can add the server by URL with nothing to install:
+
+```bash
+D2MCP_ALLOWED_HOSTS=mcp.example.org .venv/bin/python -m d2mcp --http --host 0.0.0.0 --port 8000
+```
+
+| Setting | What it does | Default |
+|---|---|---|
+| `--host`, `--port` (or `D2MCP_HOST`, `D2MCP_PORT`) | Where it listens. Put a TLS proxy in front of it. | `127.0.0.1`, `8000` |
+| `D2MCP_ALLOWED_HOSTS` | The public host name(s), comma-separated. Requests for any other Host are refused (DNS-rebinding protection). | unset: no check |
+| `D2MCP_GROUPS` | The tool groups to offer, comma-separated. | every group except `modcheck`, `archives` and `sprites` |
+
+The mod check, archive and sprite tools read and write files at paths the caller gives, which on a hosted server would be the server's own disk, so they're left out unless you list them. The server is stateless, so it can run several copies behind a load balancer. Clients connect with the URL, for example `claude mcp add --transport http d2 https://mcp.example.org/mcp`.
+
 ## Data
 
 Everything lives in the data folder. The first start with background refresh on fetches the knowledge base and clones the code repositories, which takes a few minutes and about 400 MB. After that, a restart loads from disk and fetches nothing: each job records when it last ran in `.refreshed/`, so several servers can share one data folder.
