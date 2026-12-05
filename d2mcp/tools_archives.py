@@ -3,7 +3,8 @@ The "archives" tool group: look inside the game's containers and string files on
 
 - MPQ archives of the Diablo II era (format version 1): mpq_list, mpq_read, mpq_extract, mpq_create
 - string tables (.tbl) and Resurrected's JSON strings: read_strings, tbl_to_json, json_to_tbl
-- compiled tables (.bin): bin_table_info
+- compiled tables (.bin): bin_table_info, read_bin_table (fields decoded with the 1.14d layouts of
+  Nugwa628/d2-114d-codex; see archives_bin.py)
 
 Every tool here reads (and three write) local paths the caller names, so the group is for a local stdio server; a
 hosted deployment leaves it out. Register it with
@@ -22,6 +23,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from . import archives_bin as binfmt
 from . import archives_mpq as mpq
 from . import archives_tbl as tbl
 from .archives_codecs import CodecError
@@ -33,6 +35,7 @@ LIST_MAX = 1000
 EXTRACT_MAX = 5000
 EXTRACT_SECONDS = 100        # unpacking is pure Python; stop and report rather than run on
 STRINGS_MAX = 100
+BIN_ROWS_MAX = 50             # records decoded per read_bin_table call
 TEXT_SHOWN = 400             # characters of one string shown in search results
 _MPQ_EXT = (".mpq",)
 _TABLE_NAMES = ("string", "expansionstring", "patchstring")
@@ -47,7 +50,7 @@ def _safe(f: Callable) -> Callable:
     def wrapper(*args, **kwargs) -> str:
         try:
             return f(*args, **kwargs)
-        except (mpq.MpqError, tbl.TblError, CodecError) as e:
+        except (mpq.MpqError, tbl.TblError, CodecError, binfmt.BinError) as e:
             return f"Couldn't do that: {e}."
         except FileNotFoundError as e:
             return f"No such file or folder: {e.filename}"
@@ -713,9 +716,8 @@ def bin_table_info(path: str, member: str | None = None) -> str:
     disk, or an MPQ archive with member= the .bin's name inside it. The file starts with a 32-bit record count,
     then fixed-size records, so the record size is (file size - 4) / count; when that doesn't divide evenly the
     file isn't a plain record table (the *code.bin files are compiled formulas, for one) and the reply says so.
-    Limits: it reports the header only. The fields inside a record aren't decoded, and their layout differs
-    between patches; the record count can be compared with the .txt table's rows (the compiler may skip rows such
-    as 'Expansion' separators)."""
+    Limits: it reports the header only; read_bin_table decodes the fields of 1.14d files. The record count can be
+    compared with the .txt table's rows (the compiler may skip rows such as 'Expansion' separators)."""
     p = _path(path)
     if member:
         with mpq.MpqArchive(p) as archive:
@@ -739,9 +741,125 @@ def bin_table_info(path: str, member: str | None = None) -> str:
         return (f"{label}: {len(data):,} bytes. The first 4 bytes read as {count:,}, which doesn't divide the "
                 f"remaining {body:,} bytes evenly, so this isn't a plain record table. First bytes: {data[:16].hex(' ')}")
     return (f"{label}: compiled table, {count:,} records of {body // count:,} bytes each ({len(data):,} bytes in all, "
-            "4-byte count first). Record fields aren't decoded.")
+            "4-byte count first). read_bin_table decodes the fields when they match the 1.14d layouts.")
+
+
+def _bin_source(path: str, member: str | None):
+    """The .bin's bytes, a label for replies, its file name, how to fetch a sibling .bin for link lookups (from the
+    same folder, or the same folder in the MPQ), and the archive to close afterwards (or None)."""
+    p = _path(path)
+    if member:
+        archive = mpq.MpqArchive(p)
+        m = archive.find(member)
+        if m is None:
+            archive.close()
+            raise mpq.MpqError(f"{p.name} has no member named {member}")
+        folder = m.label.replace("/", "\\").rpartition("\\")[0]
+
+        def fetch(name: str) -> bytes | None:
+            sib = archive.find(f"{folder}\\{name}" if folder else name)
+            return archive.read(sib) if sib is not None else None
+        return archive.read(m), f"{m.label} in {p.name}", m.label, fetch, archive
+    if p.name.lower().endswith(_MPQ_EXT):
+        raise mpq.MpqError("that's an MPQ archive: pass member= the .bin file's name inside it")
+
+    def fetch(name: str) -> bytes | None:
+        sib = next((f for f in p.parent.iterdir() if f.name.lower() == name.lower() and f.is_file()), None)
+        return sib.read_bytes() if sib is not None else None
+    return p.read_bytes(), p.name, p.name, fetch, None
+
+
+@_safe
+def read_bin_table(path: str, member: str | None = None, start: int = 0, limit: int = 3, key: str | None = None,
+                   columns: str | list[str] | None = None, layout: bool = False) -> str:
+    """Decode the records of a compiled Diablo II data table (.bin, e.g. data\\global\\excel\\weapons.bin)
+    field by field, using the 1.14d field layouts of github.com/Nugwa628/d2-114d-codex (cloned into the data
+    folder). path: a .bin file on the local disk, or an MPQ archive with member= the .bin's name inside it; the
+    file name picks the layout, so pass the file under its game name.
+    start, limit: which records (from 0; at most 50 per call). key: instead, the record whose key code is this
+    (e.g. 'hax' in weapons.bin; tables keyed by a code only). columns: only these columns (a list, or names
+    separated by commas), shown even when 0; otherwise every field that isn't 0, empty or -1. layout=True: list
+    the table's columns with offset, type and link instead of records.
+    The file is checked first: count x the 1.14d record size must be exactly the bytes after the count, or it is
+    refused. A file from another version with the same record size would still decode wrongly: say which game
+    version the file comes from. Links to code-keyed tables (item types, items, body locations...) show the
+    linked code, read from that table's .bin beside the file or in the same MPQ folder; links to name-keyed tables
+    (skills, monsters, states...) show the index only, since a .bin keeps no names. String ids are numbers
+    (look them up with read_strings); formula fields are offsets into the *code.bin buffer, not decoded;
+    callback-written fields come back as raw bytes. Values are as stored in the file, before the fix-ups the
+    game makes after loading. For the record count and size of any version's file, use bin_table_info."""
+    lay = binfmt.layouts()
+    if lay is None:
+        return binfmt.not_set_up()
+    data, label, name, fetch, archive = _bin_source(path, member)
+    try:
+        loaded = binfmt.load(name, data, lay)
+        t = loaded.table
+        head = (f"{label}: {t.name} ({t.txt_name} compiled), {len(loaded.records):,} records of {t.record_size:,} "
+                f"bytes, decoded with the {binfmt.VERSION} layout (the record size matches; that alone doesn't "
+                "prove the file is 1.14d).")
+        if layout:
+            lines = [head, f"{len(t.fields)} columns, by offset"
+                     + (f"; key column {t.key_column}:" if t.key_column else ":")]
+            for f in sorted(t.fields, key=lambda f: f.offset):
+                size = f"bit {f.length}" if f.type_id == 26 else f"{binfmt.width(f)} bytes"
+                lines.append(f"+{f.offset} {f.column}: {f.type} ({size})" + (f", {f.link}" if f.link else ""))
+            return "\n".join(lines)
+        wanted = None
+        if columns:
+            names = [c.strip() for c in (columns.split(",") if isinstance(columns, str) else columns) if c.strip()]
+            wanted = []
+            for n in names:
+                f = t.column(n)
+                if f is None:
+                    return (f"{t.name} has no column named {n}. Its columns: "
+                            + _clip(", ".join(f.column for f in t.fields), 1500))
+                wanted.append(f)
+        if key is not None:
+            kf = t.key_field
+            if kf is None or kf.type_id not in (9, 10, 12, 14):
+                return (f"{t.name} isn't keyed by a code"
+                        + (f" ({t.key_column} is stored as an index, not text)" if kf else "")
+                        + ": pick records with start= instead.")
+            want = key.strip()
+            rows = [i for i, r in enumerate(loaded.records) if binfmt.value(kf, r) == want]
+            if not rows:
+                rows = [i for i, r in enumerate(loaded.records) if str(binfmt.value(kf, r)).lower() == want.lower()]
+                if not rows:
+                    return f"No record of {t.name} has {t.key_column} {want!r}."
+            picked = rows[:BIN_ROWS_MAX]
+        else:
+            start = max(0, int(start))
+            limit = max(1, min(int(limit), BIN_ROWS_MAX))
+            if start >= len(loaded.records):
+                return f"{head}\nNo record {start}: the last is {len(loaded.records) - 1}."
+            picked = list(range(start, min(start + limit, len(loaded.records))))
+        links = binfmt.Links(lay, fetch)
+        lines = [head]
+        for i in picked:
+            rec = loaded.records[i]
+            shown = []
+            for f in wanted or t.fields:
+                v = binfmt.value(f, rec)
+                if wanted is None and binfmt.is_empty(f, v):
+                    continue
+                shown.append(f"  {f.column} = {binfmt.render(f, v, links)}")
+            lines.append(f"Record {i}:" + ("" if shown else " every field 0 or empty"))
+            lines += shown
+        if any("a name key)" in line for line in lines):
+            lines.append("A name key is stored as its index (the row with that name, unless the .txt repeats a "
+                         "name); the names themselves are only in the .txt.")
+        if wanted is None:
+            lines.append("Fields that are 0, empty or -1 are left out; name them in columns= to see them.")
+        if key is None and picked[-1] + 1 < len(loaded.records):
+            lines.append(f"Records {picked[-1] + 1}-{len(loaded.records) - 1} follow: start={picked[-1] + 1}.")
+        return "\n".join(lines)
+    finally:
+        if archive is not None:
+            archive.close()
 
 
 def tools() -> list[Callable]:
     """The group's tools, in the order to register them."""
-    return [mpq_list, mpq_read, mpq_extract, mpq_create, read_strings, tbl_to_json, json_to_tbl, bin_table_info]
+    return [mpq_list, mpq_read, mpq_extract, mpq_create, read_strings, tbl_to_json, json_to_tbl, bin_table_info,
+            read_bin_table]

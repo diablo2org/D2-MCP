@@ -85,6 +85,7 @@ The repository holds code only. It ships no game files, data tables or site cont
 - `read_strings`: look up or search the game's strings in `.tbl` files or an MPQ.
 - `tbl_to_json`, `json_to_tbl`: convert a string table to editable JSON and back.
 - `bin_table_info`: what a compiled `.bin` data table holds.
+- `read_bin_table`: a compiled `.bin` table's records field by field, with the 1.14d layouts from d2-114d-codex.
 
 **Sprites** (DC6, DCC and COF files on your own disk; see [docs/sprites.md](docs/sprites.md))
 
@@ -168,6 +169,7 @@ Everything lives in the data folder. The first start with background refresh on 
 |---|---|---|
 | Knowledge base | Fetched from diablo2.org's public endpoints (`/llms-kb.txt`, `/llms-full.txt`, `/api/kb`, `/api/downloads`), every 6 hours. | `library/` |
 | D2R Data Guide | Clone it yourself: `git clone https://github.com/ThePhrozenKeep/D2R-RotW-DataGuide data/repos/D2R-RotW-DataGuide`. | `repos/` |
+| 1.14d `.bin` field layouts | Clone it yourself: `git clone https://github.com/Nugwa628/d2-114d-codex data/repos/d2-114d-codex` (specs CC BY 4.0, read in place; builds on Legbreak's [Iblis Codex](https://github.com/CaptainLegbreak/Iblis-Codex)). Only `read_bin_table` uses it. | `repos/` |
 | Source code | Cloned from GitHub (shallow), updated daily: D2MOO, Redivivus, d2hausos, PvPGN, d2-dedicated-server, D2RMM and its mods, D2RVanillaFIles, ModdingDiablo2Resurrected, D2RL-Plugins, SpriteEdit. | `<name>_repo/` |
 | Data tables, Legacy | Your own game files. Nothing is downloaded. See below. | `gamedata/<version>/` |
 | Data tables, Resurrected | Converted from a clone of blizzhackers/d2data. See below. | `gamedata/d2r/`, `gamedata/d2r-base/` |

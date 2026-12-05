@@ -13,11 +13,25 @@
 - `json_to_tbl`: build a `.tbl` from that JSON (or a plain list of `{"key", "text"}`), with the hash table and CRC
   the game checks, and read it back before writing.
 - `bin_table_info`: record count and record size of a compiled `.bin` table, loose or inside an MPQ.
+- `read_bin_table`: the records of a compiled `.bin` table field by field (numbers, bits, text, codes, links to other
+  tables' rows), using the 1.14d field layouts of [d2-114d-codex](https://github.com/Nugwa628/d2-114d-codex); or the
+  table's layout itself. Pick records by number or by key code (`hax` in `weapons.bin`), and columns by name.
 
 ### Data
 
-None to set up. Every tool works on paths you pass it: your game folder's `d2data.mpq`, `d2exp.mpq`, `patch_d2.mpq`,
-a mod's MPQ or folder, or files you extracted. Nothing is downloaded and nothing is stored under the data folder.
+Every tool works on paths you pass it: your game folder's `d2data.mpq`, `d2exp.mpq`, `patch_d2.mpq`, a mod's MPQ or
+folder, or files you extracted. Nothing is downloaded and nothing is stored under the data folder.
+
+`read_bin_table` also needs the field layouts, read from a clone of d2-114d-codex in the data folder (`git pull`
+there to update):
+
+```bash
+git clone https://github.com/Nugwa628/d2-114d-codex data/repos/d2-114d-codex
+```
+
+It reads `specs/data/tables.tsv` (each table's `.txt` and `.bin` names, record size, key column) and
+`specs/data/fields.tsv` (each column's type, length, offset and linked table). Without the clone it says it isn't set
+up; the other tools need nothing.
 
 Because these tools read and write local paths, they are their own group. Register them on a local stdio server
 only; a hosted server should leave them out:
@@ -56,7 +70,17 @@ library or written in Python here.
   most 65,535 strings; a key repeated in one file is found at its first entry.
 - Unpacking is pure Python: big extractions are slow, so `mpq_extract` stops after about 100 seconds (or its file
   limit) and says how to carry on.
-- `bin_table_info` reports the header only; the fields of a record aren't decoded.
+- `bin_table_info` reports the header only, for a file of any version.
+- `read_bin_table` decodes 1.14d files only. A file is refused unless its count times the 1.14d record size is
+  exactly the bytes after the count; a file from another version that happens to have the same record size would
+  still decode wrongly, so say where the file comes from. The `*code.bin` files (compiled formulas) aren't record
+  tables and are refused.
+- In `read_bin_table`: a link to a table keyed by a code (item types, items, body locations) shows the linked
+  code, read from that table's `.bin` beside the file or in the same MPQ folder; a link to a table keyed by a name
+  (skills, monsters, states) shows only the index, since a `.bin` keeps no names. String ids are numbers (look them
+  up with `read_strings`). Formula fields are offsets into the `*code.bin` buffer, not decoded. Fields a
+  table-specific callback writes (monstats2's composite columns, cubemain's inputs and outputs, monstats' skill
+  modes) come back as raw bytes. Values are as stored, before the fix-ups the game applies after loading.
 - Everything returned is whatever is in the files you point at: say which game version, patch or mod they come
   from.
 
@@ -65,3 +89,9 @@ library or written in Python here.
 The Huffman and ADPCM codecs are ported from [StormLib](https://github.com/ladislav-zezula/StormLib)
 (Ladislav Zezula, MIT licence); the PKWARE DCL code tables come from `blast` in zlib's `contrib/blast`
 (Mark Adler, zlib licence). The full notices are in `d2mcp/archives_codecs.py`.
+
+The `.bin` field layouts come from [d2-114d-codex](https://github.com/Nugwa628/d2-114d-codex) by Nugwa628 (specs
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)): read at runtime from your clone, not copied into
+this package; the decoding rules are adapted from its `specs/data/loading.md` and `field-types.md`. The codex builds
+on Legbreak's [Iblis Codex](https://github.com/CaptainLegbreak/Iblis-Codex) (MIT), the 1.14d reconstruction it
+starts from.
