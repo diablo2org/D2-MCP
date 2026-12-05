@@ -79,6 +79,13 @@ def build_server(refresh: bool | None = None, groups: tuple[str, ...] = GROUPS, 
 
     mcp = FastMCP("d2", instructions=instructions(), lifespan=lifespan, **settings)
     register(mcp, codebases, groups=groups)
+
+    def start_background_jobs() -> None:
+        """Start the refresh jobs now (HTTP mode, from a running event loop), rather than on the first request."""
+        if not jobs:
+            jobs.extend(start_jobs(codebases, refresh))
+
+    mcp.start_background_jobs = start_background_jobs
     return mcp
 
 
@@ -130,6 +137,7 @@ def main() -> None:
     @mcp.custom_route("/healthz", methods=["GET"])
     async def healthz(_request):  # for a host's health check
         from starlette.responses import PlainTextResponse
+        mcp.start_background_jobs()  # the host's first health check after boot starts the loading
         return PlainTextResponse("ok")
 
     log.info("Serving over HTTP on %s:%d%s with groups: %s", args.host, args.port, path, ", ".join(groups))
