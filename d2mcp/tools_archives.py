@@ -35,7 +35,10 @@ LIST_MAX = 1000
 EXTRACT_MAX = 5000
 EXTRACT_SECONDS = 100        # unpacking is pure Python; stop and report rather than run on
 STRINGS_MAX = 100
-BIN_ROWS_MAX = 50             # records decoded per read_bin_table call
+BIN_ROWS_MAX = 50             # records decoded per read_bin_table call with columns=
+BIN_ROWS_ALL = 20             # ... and with every field
+BIN_REPLY_MAX = 24_000        # characters of one read_bin_table reply; it stops at a record boundary
+BIN_FILE_MAX = 32 << 20       # the largest 1.14d table is well under 1 MB
 TEXT_SHOWN = 400             # characters of one string shown in search results
 _MPQ_EXT = (".mpq",)
 _TABLE_NAMES = ("string", "expansionstring", "patchstring")
@@ -754,6 +757,9 @@ def _bin_source(path: str, member: str | None):
         if m is None:
             archive.close()
             raise mpq.MpqError(f"{p.name} has no member named {member}")
+        if m.size > BIN_FILE_MAX:
+            archive.close()
+            raise mpq.MpqError(f"{m.label} is {_size(m.size)}, too big for a compiled table")
         folder = m.label.replace("/", "\\").rpartition("\\")[0]
 
         def fetch(name: str) -> bytes | None:
@@ -762,8 +768,12 @@ def _bin_source(path: str, member: str | None):
         return archive.read(m), f"{m.label} in {p.name}", m.label, fetch, archive
     if p.name.lower().endswith(_MPQ_EXT):
         raise mpq.MpqError("that's an MPQ archive: pass member= the .bin file's name inside it")
+    if p.stat().st_size > BIN_FILE_MAX:
+        raise mpq.MpqError(f"{p.name} is {_size(p.stat().st_size)}, too big for a compiled table")
 
     def fetch(name: str) -> bytes | None:
+        # Names are matched without case (the game's own are upper case, extracted copies often lower), so the
+        # folder is listed rather than the path tried as given; one listing per linked table, read once.
         sib = next((f for f in p.parent.iterdir() if f.name.lower() == name.lower() and f.is_file()), None)
         return sib.read_bytes() if sib is not None else None
     return p.read_bytes(), p.name, p.name, fetch, None
@@ -776,7 +786,8 @@ def read_bin_table(path: str, member: str | None = None, start: int = 0, limit: 
     field by field, using the 1.14d field layouts of github.com/Nugwa628/d2-114d-codex (cloned into the data
     folder). path: a .bin file on the local disk, or an MPQ archive with member= the .bin's name inside it; the
     file name picks the layout, so pass the file under its game name.
-    start, limit: which records (from 0; at most 50 per call). key: instead, the record whose key code is this
+    start, limit: which records (from 0; at most 20 per call, 50 with columns=; a long reply stops early and
+    says where to carry on). key: instead, the record whose key code is this
     (e.g. 'hax' in weapons.bin; tables keyed by a code only). columns: only these columns (a list, or names
     separated by commas), shown even when 0; otherwise every field that isn't 0, empty or -1. layout=True: list
     the table's columns with offset, type and link instead of records.
@@ -785,8 +796,11 @@ def read_bin_table(path: str, member: str | None = None, start: int = 0, limit: 
     version the file comes from. Links to code-keyed tables (item types, items, body locations...) show the
     linked code, read from that table's .bin beside the file or in the same MPQ folder; links to name-keyed tables
     (skills, monsters, states...) show the index only, since a .bin keeps no names. String ids are numbers
-    (look them up with read_strings); formula fields are offsets into the *code.bin buffer, not decoded;
-    callback-written fields come back as raw bytes. Values are as stored in the file, before the fix-ups the
+    (look them up with read_strings; 5382 means no string); formula fields are offsets into the *code.bin
+    buffer, not decoded; fields a table-specific callback writes (cubemain inputs and outputs, monstats skill
+    modes, monstats2 composite choices, monpreset Place) show the parts of their slot that the codex's
+    callbacks.md gives, as stored indexes. The layouts don't record sign: a large 2- or 4-byte value also shows
+    its signed reading. Values are as stored in the file, before the fix-ups the
     game makes after loading. For the record count and size of any version's file, use bin_table_info."""
     lay = binfmt.layouts()
     if lay is None:
@@ -801,7 +815,14 @@ def read_bin_table(path: str, member: str | None = None, start: int = 0, limit: 
         if layout:
             lines = [head, f"{len(t.fields)} columns, by offset"
                      + (f"; key column {t.key_column}:" if t.key_column else ":")]
-            for f in sorted(t.fields, key=lambda f: f.offset):
+            for f in sorted(t.fields, key=lambda f: (f.is_callback, f.offset)):
+                if f.is_callback:
+                    known = binfmt.CALLBACKS.get(f.link)
+                    where = (", ".join(f"{name} +{at(f.offset)}" + (f" ({n}x{size})" if n > 1 else "")
+                                       for name, at, size, n in known[1]) + f" (callbacks.md {known[0]})"
+                             if known else "bytes not given in callbacks.md")
+                    lines.append(f"slot {f.offset} {f.column}: written by {f.link}: {where}")
+                    continue
                 size = f"bit {f.length}" if f.type_id == 26 else f"{binfmt.width(f)} bytes"
                 lines.append(f"+{f.offset} {f.column}: {f.type} ({size})" + (f", {f.link}" if f.link else ""))
             return "\n".join(lines)
@@ -830,12 +851,14 @@ def read_bin_table(path: str, member: str | None = None, start: int = 0, limit: 
             picked = rows[:BIN_ROWS_MAX]
         else:
             start = max(0, int(start))
-            limit = max(1, min(int(limit), BIN_ROWS_MAX))
+            limit = max(1, min(int(limit), BIN_ROWS_MAX if wanted else BIN_ROWS_ALL))
             if start >= len(loaded.records):
                 return f"{head}\nNo record {start}: the last is {len(loaded.records) - 1}."
             picked = list(range(start, min(start + limit, len(loaded.records))))
         links = binfmt.Links(lay, fetch)
         lines = [head]
+        used = len(head)
+        done = 0
         for i in picked:
             rec = loaded.records[i]
             shown = []
@@ -844,15 +867,26 @@ def read_bin_table(path: str, member: str | None = None, start: int = 0, limit: 
                 if wanted is None and binfmt.is_empty(f, v):
                     continue
                 shown.append(f"  {f.column} = {binfmt.render(f, v, links)}")
-            lines.append(f"Record {i}:" + ("" if shown else " every field 0 or empty"))
-            lines += shown
+            block = [f"Record {i}:" + ("" if shown else " every field 0 or empty"), *shown]
+            size = sum(len(line) + 1 for line in block)
+            if done and used + size > BIN_REPLY_MAX:
+                break
+            lines += block
+            used += size
+            done += 1
+        cut = picked[done:]
         if any("a name key)" in line for line in lines):
             lines.append("A name key is stored as its index (the row with that name, unless the .txt repeats a "
                          "name); the names themselves are only in the .txt.")
         if wanted is None:
             lines.append("Fields that are 0, empty or -1 are left out; name them in columns= to see them.")
-        if key is None and picked[-1] + 1 < len(loaded.records):
-            lines.append(f"Records {picked[-1] + 1}-{len(loaded.records) - 1} follow: start={picked[-1] + 1}.")
+        if cut and key is not None:
+            lines.append(f"{len(cut)} more matching records ({', '.join(map(str, cut[:20]))}) didn't fit: read "
+                         "them with start=.")
+        elif cut or (key is None and picked[-1] + 1 < len(loaded.records)):
+            nxt = cut[0] if cut else picked[-1] + 1
+            lines.append(f"Records {nxt}-{len(loaded.records) - 1} follow: start={nxt}"
+                         + (" (the reply was long, so it stopped early)." if cut else "."))
         return "\n".join(lines)
     finally:
         if archive is not None:

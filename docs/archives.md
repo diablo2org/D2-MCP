@@ -78,9 +78,15 @@ library or written in Python here.
 - In `read_bin_table`: a link to a table keyed by a code (item types, items, body locations) shows the linked
   code, read from that table's `.bin` beside the file or in the same MPQ folder; a link to a table keyed by a name
   (skills, monsters, states) shows only the index, since a `.bin` keeps no names. String ids are numbers (look them
-  up with `read_strings`). Formula fields are offsets into the `*code.bin` buffer, not decoded. Fields a
-  table-specific callback writes (monstats2's composite columns, cubemain's inputs and outputs, monstats' skill
-  modes) come back as raw bytes. Values are as stored, before the fix-ups the game applies after loading.
+  up with `read_strings`; 5382 is the game's "no string" id and is left out like 0). Formula fields are offsets
+  into the `*code.bin` buffer, not decoded. For a field a table-specific callback writes (cubemain's inputs and
+  outputs, monstats' skill modes, monstats2's composite choices, monpreset's `Place`), the layout gives a slot
+  number rather than an offset; the tool shows the parts of that slot the codex's `specs/data/callbacks.md` names
+  (flags, item index, quantity, choice indexes...) as stored, and nothing for a callback it doesn't describe.
+- The layouts don't record whether an integer is signed, so a 2- or 4-byte value in the top half of its range also
+  shows its signed reading (`65531 (-5 if signed)`); property parameters are read as signed. Values are as stored,
+  before the fix-ups the game applies after loading. Files over 32 MB are refused, and a long reply stops at a
+  record boundary and says where to carry on.
 - Everything returned is whatever is in the files you point at: say which game version, patch or mod they come
   from.
 

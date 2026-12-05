@@ -24,13 +24,18 @@ adapted from its specs/data/loading.md and field-types.md. The codex builds on L
 (https://github.com/CaptainLegbreak/Iblis-Codex, MIT), the 1.14d reconstruction it starts from.
 
 What is decoded and what isn't:
-- Integers, bits, text and codes are shown as stored.
+- Integers, bits, text and codes are shown as stored. The layouts don't record whether an integer is signed (the
+  game's code decides how it reads the bytes), so a 2- or 4-byte value in the top half of its range also shows what
+  it is read as signed.
 - A link to a table keyed by a code (item types, items, body locations...) is shown with that code, read from the
   linked table's .bin beside the file (or in the same MPQ folder). A link to a table keyed by a name (skills,
   monsters, states...) is shown as its index: a .bin keeps only the index, the name is in the .txt.
-- String ids (strkey) are shown as numbers; read_strings looks them up.
-- Formula fields hold an offset into the matching *code.bin buffer; the bytecode isn't decoded. Fields written by a
-  table-specific callback (monstats2's composite columns, cubemain's inputs and outputs...) are shown as raw bytes.
+- String ids (strkey) are shown as numbers (5382 is the game's "no string" id); read_strings looks them up.
+- Formula fields hold an offset into the matching *code.bin buffer; the bytecode isn't decoded.
+- For a field a table-specific callback writes (cubemain's inputs and outputs, monstats' skill modes, monstats2's
+  composite choices, monpreset's placement), fields.tsv gives a slot number, not a byte offset. The bytes each slot
+  writes are the codex's specs/data/callbacks.md §2-6; they're shown as the parts that section names (an item
+  index, flags, a quantity...), with codes and names left as the indexes the record holds.
 - The game rewrites some bytes after loading (codex specs/data/fixups.md); records are shown as they are in the
   file, before that.
 """
@@ -62,6 +67,24 @@ _NAME_LINKS = {21: 1, 20: 2, 19: 4}
 _STRKEY = 22
 _CALLBACKS = {23, 24, 25}
 _BIT = 26
+_EMPTY_FIRST = ("itemtypes", "bodylocs", "elemtypes", "hitclass", "hiredesc")   # record 0 owns the empty code
+NO_STRING = 5382                  # the string id an empty or unknown string key compiles to
+
+# What each table-specific callback writes for slot i (codex specs/data/callbacks.md §2-6): the section, and its
+# parts as (name, byte offset in the record for slot i, bytes per value, how many values).
+CALLBACKS: dict[str, tuple[str, list[tuple[str, Callable[[int], int], int, int]]]] = {
+    "cb(cubemain.input)": ("§2", [("flags", lambda i: 20 + 8 * i, 2, 1), ("item", lambda i: 22 + 8 * i, 2, 1),
+                                  ("unique/set+1", lambda i: 24 + 8 * i, 2, 1), ("quality", lambda i: 26 + 8 * i, 1, 1),
+                                  ("quantity", lambda i: 27 + 8 * i, 1, 1)]),
+    "cb(cubemain.output)": ("§3", [("flags", lambda i: 76 + 84 * i, 2, 1), ("item", lambda i: 78 + 84 * i, 2, 1),
+                                   ("unique/set+1", lambda i: 80 + 84 * i, 2, 1),
+                                   ("quality", lambda i: 82 + 84 * i, 1, 1), ("quantity", lambda i: 83 + 84 * i, 1, 1),
+                                   ("kind", lambda i: 84 + 84 * i, 1, 1), ("prefixes", lambda i: 88 + 84 * i, 2, 3),
+                                   ("suffixes", lambda i: 94 + 84 * i, 2, 3)]),
+    "cb(monstats.skillmode)": ("§4", [("mode", lambda i: 384 + i, 1, 1), ("sequence", lambda i: 392 + 2 * i, 2, 1)]),
+    "cb(monstats2.composit)": ("§5", [("count", lambda i: 21 + i, 1, 1), ("choices", lambda i: 38 + 12 * i, 1, 12)]),
+    "cb(monpreset.place)": ("§6", [("kind", lambda i: 1, 1, 1), ("index", lambda i: 2, 2, 1)]),
+}
 
 
 class BinError(ValueError):
@@ -89,6 +112,11 @@ class Field:
     @property
     def is_param(self) -> bool:
         return self.type_id in _CALLBACKS and self.link == "param"
+
+    @property
+    def is_callback(self) -> bool:
+        """Written by a table-specific callback: offset is then a slot number, not a byte offset."""
+        return self.type_id in _CALLBACKS and not (self.is_calc or self.is_param)
 
 
 @dataclass
@@ -124,12 +152,20 @@ _cache: dict[tuple, Layouts] = {}
 
 
 def _rows(path: Path, need: tuple[str, ...]) -> list[dict[str, str]]:
-    with path.open(encoding="utf-8", newline="") as f:
-        reader = csv.DictReader(f, delimiter="\t", quoting=csv.QUOTE_NONE)
-        missing = [c for c in need if c not in (reader.fieldnames or [])]
-        if missing:
-            raise BinError(f"{path.name} in the codex clone has no {', '.join(missing)} column; update the clone")
-        return [{k: (v or "").strip() for k, v in r.items() if k} for r in reader]
+    try:
+        with path.open(encoding="utf-8", newline="") as f:
+            reader = csv.DictReader(f, delimiter="\t", quoting=csv.QUOTE_NONE)
+            missing = [c for c in need if c not in (reader.fieldnames or [])]
+            if missing:
+                raise BinError(f"{path.name} in the codex clone has no {', '.join(missing)} column; update the clone")
+            return [{k: (v or "").strip() for k, v in r.items() if k} for r in reader]
+    except UnicodeDecodeError as e:
+        raise BinError(f"{path.name} in the codex clone isn't UTF-8 text (byte {e.start}); update the clone") from None
+
+
+def _bad(file: str, r: dict[str, str], what: str) -> BinError:
+    return BinError(f"{file} in the codex clone has a row whose {what} isn't readable ({r.get('table', '?')}, "
+                    f"{r.get('column') or r.get('bin_name') or '?'}); update the clone")
 
 
 def layouts() -> Layouts | None:
@@ -143,12 +179,16 @@ def layouts() -> Layouts | None:
         return _cache[stamp]
     tables: dict[str, Table] = {}
     for r in _rows(tables_tsv, ("table", "txt_name", "bin_name", "record_size", "load_step", "key_column")):
-        if not r["bin_name"] or not r["record_size"].isdigit():
+        if not r["bin_name"]:
             continue          # a loader with no file of its own
+        if not r["record_size"].isdigit() or int(r["record_size"]) == 0:
+            raise _bad("tables.tsv", r, "record_size")
         try:
             step = float(r["load_step"])
         except ValueError:
-            step = 0.0
+            raise _bad("tables.tsv", r, "load_step") from None
+        if r["table"] in tables:
+            raise BinError(f"tables.tsv in the codex clone lists {r['table']} twice; update the clone")
         tables[r["table"]] = Table(r["table"], r["txt_name"], r["bin_name"], int(r["record_size"]), step,
                                    r["key_column"], r.get("notes", ""))
     for r in _rows(fields_tsv, ("table", "column", "type_id", "type", "length", "offset", "link")):
@@ -159,7 +199,7 @@ def layouts() -> Layouts | None:
             t.fields.append(Field(r["column"], r["type"], int(r["type_id"]), int(r["length"] or 0),
                                   int(r["offset"]), r["link"]))
         except ValueError:
-            raise BinError(f"fields.tsv in the codex clone has a row that isn't readable: {r}") from None
+            raise _bad("fields.tsv", r, "type_id, length or offset") from None
     by_bin: dict[str, list[Table]] = {}
     for t in tables.values():
         by_bin.setdefault(t.bin_name.lower(), []).append(t)
@@ -206,7 +246,10 @@ def load(file_name: str, data: bytes, lay: Layouts) -> BinTable:
             raise BinError(f"{name} holds {count:,} records of {stride:,} bytes, but {VERSION}'s {main.name} "
                            f"records are {main.record_size:,} bytes: the file is from another version, from a mod "
                            "that changed the game's code, or damaged, and the layouts don't fit it")
-        table = max(fits, key=lambda t: t.load_step)
+        if len(fits) > 1:       # 1.14d has no two tables of one file name and one record size
+            raise BinError(f"the layouts give {name} {len(fits)} tables with {stride:,}-byte records "
+                           f"({', '.join(t.name for t in fits)}), so which one this is can't be told")
+        table = fits[0]
     else:
         table = main
     need = 4 + count * table.record_size
@@ -251,25 +294,49 @@ def width(f: Field) -> int:
     return 4
 
 
-def value(f: Field, rec: bytes) -> int | str | bytes:
-    """The field's stored value: an int for numbers, bits, indexes and ids, text for text and codes, raw bytes for
-    a callback field."""
+def _callback(f: Field, rec: bytes) -> dict[str, int | list[int]] | None:
+    """A callback field's parts for its slot (f.offset), or None when callbacks.md has no footprint for it."""
+    known = CALLBACKS.get(f.link)
+    if known is None:
+        return None
+    parts: dict[str, int | list[int]] = {}
+    for name, at, size, n in known[1]:
+        values = [_int(rec, at(f.offset) + k * size, size) for k in range(n)]
+        parts[name] = values if n > 1 else values[0]
+    if f.link == "cb(monstats2.composit)":
+        parts["choices"] = parts["choices"][: parts["count"]]
+    return parts
+
+
+def value(f: Field, rec: bytes):
+    """The field's stored value: an int for numbers, bits, indexes and ids; text for text and codes; for a callback
+    field, its slot's parts by name (None if the codex doesn't say what it writes)."""
     if f.type_id == _BIT:
-        return rec[f.offset + (f.length >> 3)] >> (f.length & 7) & 1 if f.offset + (f.length >> 3) < len(rec) else 0
+        at = f.offset + (f.length >> 3)
+        return rec[at] >> (f.length & 7) & 1 if at < len(rec) else 0
     if f.type_id in _TEXT or f.type_id == _KEY_TEXT:
         return _text(rec[f.offset: f.offset + width(f)])
     if f.type_id in _CODES:
         return code_text(rec[f.offset: f.offset + width(f)])
-    if f.type_id in _CALLBACKS and not (f.is_calc or f.is_param):
-        return rec[f.offset: f.offset + 4]
-    return _int(rec, f.offset, width(f), signed=f.type.startswith("i") or f.is_param)
+    if f.is_callback:
+        return _callback(f, rec)
+    return _int(rec, f.offset, width(f), signed=f.is_param)    # a param is read as signed (field-types.md §8.2)
 
 
-def is_empty(f: Field, v: int | str | bytes) -> bool:
-    """Nothing stored: 0, empty text, or -1 in a link or formula field."""
+def is_empty(f: Field, v) -> bool:
+    """Nothing stored: 0, empty text, -1 in a link or formula field, the no-string id, a callback that wrote
+    nothing."""
     if f.type_id in _CODE_LINKS or f.type_id in _NAME_LINKS or f.is_calc:
         return v == (1 << 8 * width(f)) - 1
-    return not v if not isinstance(v, bytes) else not any(v)
+    if f.type_id == _STRKEY:
+        return v in (0, NO_STRING)
+    if isinstance(v, dict):
+        if f.link == "cb(monstats2.composit)":
+            return not v["count"]
+        if f.link == "cb(monstats.skillmode)":
+            return not v["mode"] and v["sequence"] in (0, 0xFFFF)
+        return not any(v.values())
+    return v is None or not v
 
 
 class Links:
@@ -295,6 +362,9 @@ class Links:
             t = self.lay.tables.get(part)
             if t is None:
                 return f"no layout for {part}"
+            if any(o.load_step > t.load_step for o in self.lay.for_bin(t.bin_name)):
+                return (f"its codes are {t.txt_name}'s {t.key_column} column; {t.bin_name} doesn't keep them, "
+                        "the game overwrites that file with another table")
             data = self.fetch(t.bin_name)
             if data is None:
                 return f"{t.bin_name} isn't beside this file"
@@ -311,17 +381,31 @@ class Links:
         return out
 
 
-def render(f: Field, v: int | str | bytes, links: Links | None) -> str:
+def _signed(v: int, size: int) -> str:
+    """A 2- or 4-byte value in the top half of its range, with what it is read as signed: the layouts don't say."""
+    if size > 1 and v >= 1 << (8 * size - 1):
+        return f"{v} ({v - (1 << 8 * size)} if signed)"
+    return str(v)
+
+
+def render(f: Field, v, links: Links | None) -> str:
     """The value as a reader wants it: text quoted, links with their target, special values named."""
-    if isinstance(v, bytes):
-        return f"raw {v.hex(' ')} (written by {f.link or 'a callback'}; not decoded)"
+    if f.is_callback:
+        section = CALLBACKS.get(f.link, ("",))[0]
+        where = f"slot {f.offset}, written by {f.link or 'a callback'}, see the codex's specs/data/callbacks.md" \
+            + (f" {section}" if section else "")
+        if v is None:
+            return f"({where}; not decoded)"
+        parts = ", ".join(f"{k} {', '.join(map(str, x)) or 'none'}" if isinstance(x, list)
+                          else f"{k} {x:#06x}" if k == "flags" else f"{k} {x}" for k, x in v.items())
+        return f"{parts} ({where})"
     if isinstance(v, str):
         return repr(v)
     if f.is_calc:
         buffer = f.link[5:-1]
         return "none" if is_empty(f, v) else f"formula at byte {v:,} of {buffer}.bin (bytecode not decoded)"
     if f.type_id == _STRKEY:
-        return f"string id {v}"
+        return f"string id {v}" + (" (no string)" if v == NO_STRING else "")
     if f.type_id in _NAME_KEYS:
         return f"{v} (a name key)"
     if f.type_id in _CODE_LINKS or f.type_id in _NAME_LINKS:
@@ -332,12 +416,14 @@ def render(f: Field, v: int | str | bytes, links: Links | None) -> str:
             return f"{v} (index in the game's {target} list)"
         if f.type_id in _NAME_LINKS:
             return f"{v} (index in {f.link}, a name key)"
+        if v == 0 and target in _EMPTY_FIRST:
+            return "0 = '' (record 0, empty code)"
         codes = links.codes(target) if links else "not looked up"
         if isinstance(codes, str):
             return f"{v} (index in {f.link}; {codes})"
         if v < len(codes):
             return f"{v} = {codes[v]!r}"
         return f"{v} (index in {f.link}, past its {len(codes):,} rows)"
-    if f.type_id in _INTS and not f.type.startswith("i") and width(f) > 1 and v == (1 << 8 * width(f)) - 1:
-        return f"{v} (-1)"
-    return str(v)
+    if f.is_param or f.type_id not in _INTS:
+        return str(v)
+    return _signed(v, width(f))

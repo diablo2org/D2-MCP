@@ -28,6 +28,12 @@ TABLES = [
     ("gizmos", "gizmos.txt", "gizmos.bin", "24", "3", "code", "x/gizmos.bin", ""),
     ("spirits", "spirits.txt", "spirits.bin", "4", "4", "Id", "x/spirits.bin", ""),
     ("ghost", "", "", "2", "5", "", "-", "a loader with no file"),
+    ("modes_lookup", "modes.txt", "modes.bin", "4", "1.5", "code", "-", "compile-only lookup; overwritten"),
+    ("modes", "modes.txt", "modes.bin", "8", "6", "", "x/modes.bin", ""),
+    ("weapons", "weapons.txt", "weapons.bin", "4", "7", "code", "x/weapons.bin", ""),
+    ("armor", "armor.txt", "armor.bin", "4", "8", "code", "x/armor.bin", ""),
+    ("misc", "misc.txt", "misc.bin", "4", "9", "code", "x/misc.bin", ""),
+    ("recipes", "recipes.txt", "recipes.bin", "328", "10", "", "x/recipes.bin", ""),
 ]
 FIELDS = [
     ("table", "seq", "column", "type_id", "type", "length", "offset", "link"),
@@ -44,6 +50,22 @@ FIELDS = [
     ("gizmos", "8", "spirit", "20", "link16", "0", "22", "spirits.Id"),
     ("spirits", "0", "Id", "17", "key(name16)", "0", "0", "spirits.Id"),
     ("spirits", "1", "power", "2", "u32", "0", "0", ""),
+    ("modes_lookup", "0", "code", "10", "key(code4)", "0", "0", "modes_lookup.code"),
+    ("weapons", "0", "code", "10", "key(code4)", "0", "0", "items.code"),
+    ("armor", "0", "code", "10", "key(code4)", "0", "0", "items.code"),
+    ("misc", "0", "code", "10", "key(code4)", "0", "0", "items.code"),
+    # Callback fields: offset is a slot number (callbacks.md), the bytes are elsewhere in the record.
+    ("recipes", "0", "input 1", "23", "cb", "0", "0", "cb(cubemain.input)"),
+    ("recipes", "1", "input 2", "23", "cb", "0", "1", "cb(cubemain.input)"),
+    ("recipes", "2", "output b", "23", "cb", "0", "1", "cb(cubemain.output)"),
+    ("recipes", "3", "S8v", "23", "cb", "0", "15", "cb(monstats2.composit)"),
+    ("recipes", "4", "odd", "23", "cb", "0", "2", "cb(recipes.odd)"),
+    ("recipes", "5", "param", "25", "cb", "0", "300", "param"),
+    ("recipes", "6", "bonus", "2", "u32", "0", "304", ""),
+    ("recipes", "7", "item", "11", "link32", "0", "308", "items.code"),
+    ("recipes", "8", "mode", "13", "link8", "0", "312", "modes_lookup.code"),
+    ("recipes", "9", "itype", "15", "link16", "0", "314", "itemtypes.code"),
+    ("recipes", "10", "missing", "11", "link32", "0", "316", "items.code"),
 ]
 
 
@@ -54,7 +76,7 @@ def gizmo(code: bytes, name: bytes, level: int, kind: int, flags: int, calc: int
 
 
 GIZMOS = struct.pack("<I", 2) + gizmo(b"gz1 ", b"Sprocket"[:7], 5, 1, 0x01, 0xFFFFFFFF, 0, 0xFFFF) \
-    + gizmo(b"gz2 ", b"Cog", 300, 0xFF, 0x08, 12, 5382, 3)
+    + gizmo(b"gz2 ", b"Cog", 300, 0xFF, 0x08, 12, 77, 3)
 KINDS = struct.pack("<I", 2) + b"aaa " + b"bbb "
 
 
@@ -87,7 +109,7 @@ def test_not_set_up(tmp_path, monkeypatch):
 
 def test_layouts_and_container(codex):
     lay = binfmt.layouts()
-    assert sorted(lay.tables) == ["gizmos", "kinds", "kinds_lookup", "spirits"]
+    assert {"gizmos", "kinds", "kinds_lookup", "spirits"} <= set(lay.tables) and "ghost" not in lay.tables
     assert [t.name for t in lay.for_bin("KINDS.BIN")] == ["kinds_lookup", "kinds"]
     t = binfmt.load("data\\global\\excel\\gizmos.bin", GIZMOS, lay)
     assert t.table.name == "gizmos" and len(t.records) == 2
@@ -117,7 +139,7 @@ def test_field_values(codex):
     assert first == {"code": "gz1", "name": "Sprocke", "level": 5, "kind": 1, "shiny": 1, "heavy": 0,
                      "calc": 0xFFFFFFFF, "namestr": 0, "spirit": 0xFFFF}
     assert second == {"code": "gz2", "name": "Cog", "level": 300, "kind": 255, "shiny": 0, "heavy": 1,
-                      "calc": 12, "namestr": 5382, "spirit": 3}
+                      "calc": 12, "namestr": 77, "spirit": 3}
     fields = {f.column: f for f in t.table.fields}
     assert binfmt.is_empty(fields["calc"], 0xFFFFFFFF) and binfmt.is_empty(fields["kind"], 255)
     assert not binfmt.is_empty(fields["kind"], 0)
@@ -139,7 +161,7 @@ def test_tool_read_bin_table(codex, excel):
     assert "Records 1-1 follow: start=1." in out
     out = tools.read_bin_table(str(excel / "gizmos.bin"), key="gz2")
     assert "Record 1:" in out and "heavy = 1" in out and "kind = none (-1)" not in out
-    assert "namestr = string id 5382" in out and "formula at byte 12" in out
+    assert "namestr = string id 77" in out and "formula at byte 12" in out
     assert "spirit = 3 (index in spirits.Id, a name key)" in out and "names themselves are only in the .txt" in out
     out = tools.read_bin_table(str(excel / "gizmos.bin"), columns="kind, calc,SHINY")
     assert "Record 0:\n  kind = 1 = 'bbb'\n  calc = none\n  shiny = 1\nRecord 1:\n  kind = none (-1)" in out
@@ -172,3 +194,100 @@ def test_tool_read_bin_table_in_an_mpq(codex, tmp_path):
     assert "pass member=" in tools.read_bin_table(str(archive))
     assert "no member named" in tools.read_bin_table(str(archive), "data\\global\\excel\\nope.bin")
     assert "read_bin_table decodes" in tools.bin_table_info(str(archive), "data\\global\\excel\\gizmos.bin")
+
+
+def recipe() -> bytes:
+    rec = bytearray(328)
+    struct.pack_into("<HHHBB", rec, 20 + 8, 0x0002, 17, 0, 4, 3)          # input 2 (slot 1): item type 17, x3
+    struct.pack_into("<HHHBBB", rec, 76 + 84, 0x0001, 5, 2, 7, 1, 0xFC)   # output b (slot 1)
+    struct.pack_into("<3H3H", rec, 76 + 84 + 12, 4, 0, 0, 9, 0, 0)
+    rec[21 + 15] = 3                                                       # S8v (slot 15): 3 choices
+    rec[38 + 12 * 15: 38 + 12 * 16] = bytes([6, 1, 2]) + b"\xff" * 9
+    struct.pack_into("<iIIBxHI", rec, 300, -5, 0xFFFFFFFB, 4, 0, 0, 0xFFFFFFFF)
+    return bytes(rec)
+
+
+def test_callbacks_params_and_links(codex, tmp_path):
+    folder = tmp_path / "items"
+    folder.mkdir()
+    (folder / "recipes.bin").write_bytes(struct.pack("<I", 1) + recipe())
+    for name, codes in (("weapons", [b"axe "]), ("armor", [b"cap ", b"hlm "]), ("misc", [b"r01 ", b"gld "])):
+        (folder / f"{name}.bin").write_bytes(struct.pack("<I", len(codes)) + b"".join(codes))
+    (folder / "modes.bin").write_bytes(struct.pack("<I", 1) + bytes(8))
+    out = tools.read_bin_table(str(folder / "recipes.bin"))
+    assert "input 1" not in out                                          # slot 0 wrote nothing
+    assert ("  input 2 = flags 0x0002, item 17, unique/set+1 0, quality 4, quantity 3 (slot 1, written by "
+            "cb(cubemain.input), see the codex's specs/data/callbacks.md §2)") in out
+    assert "output b = flags 0x0001, item 5, unique/set+1 2, quality 7, quantity 1, kind 252, prefixes 4, 0, 0, " \
+        "suffixes 9, 0, 0 (slot 1" in out
+    assert "S8v = count 3, choices 6, 1, 2 (slot 15, written by cb(monstats2.composit)" in out
+    assert "param = -5\n" in out and "bonus = 4294967291 (-5 if signed)" in out
+    assert "item = 4 = 'gld'" in out                                     # weapons 1 + armor 2 + misc 2: index 4
+    assert "mode = 0 (index in modes_lookup.code; its codes are modes.txt's code column; modes.bin doesn't keep " \
+        "them, the game overwrites that file with another table)" in out
+    assert "itype = 0 = '' (record 0, empty code)" in out
+    assert "missing" not in out                                          # -1: left out
+    out = tools.read_bin_table(str(folder / "recipes.bin"), columns="odd,input 1,missing")
+    assert "odd = (slot 2, written by cb(recipes.odd), see the codex's specs/data/callbacks.md; not decoded)" in out
+    assert "input 1 = flags 0x0000, item 0" in out and "missing = none (-1)" in out
+    out = tools.read_bin_table(str(folder / "recipes.bin"), layout=True)
+    assert "slot 1 output b: written by cb(cubemain.output): flags +160, item +162" in out
+    assert "prefixes +172 (3x2)" in out and "(callbacks.md §3)" in out
+    assert "slot 15 S8v: written by cb(monstats2.composit): count +36, choices +218 (12x1) (callbacks.md §5)" in out
+    assert "slot 2 odd: written by cb(recipes.odd): bytes not given in callbacks.md" in out
+    lay = binfmt.layouts()
+    f = lay.tables["gizmos"].column("namestr")
+    assert binfmt.render(f, 5382, None) == "string id 5382 (no string)" and binfmt.is_empty(f, 5382)
+    assert binfmt.render(lay.tables["gizmos"].column("level"), 65535, None) == "65535 (-1 if signed)"
+    assert binfmt.render(lay.tables["gizmos"].column("level"), 300, None) == "300"
+
+
+def test_reply_cap(codex, excel, monkeypatch):
+    monkeypatch.setattr(tools, "BIN_REPLY_MAX", 200)
+    out = tools.read_bin_table(str(excel / "gizmos.bin"), limit=2)
+    assert "Record 0:" in out and "Record 1:" not in out
+    assert "Records 1-1 follow: start=1 (the reply was long, so it stopped early)." in out
+    monkeypatch.setattr(tools, "BIN_FILE_MAX", 10)
+    assert "too big for a compiled table" in tools.read_bin_table(str(excel / "gizmos.bin"))
+
+
+@pytest.mark.parametrize("table, field, message", [
+    (("dupe", "d.txt", "kinds.bin", "4", "9", "", "", ""), None, "lists dupe twice"),
+    (("odd", "o.txt", "odd.bin", "four", "9", "", "", ""), None, "record_size isn't readable"),
+    (("odd", "o.txt", "odd.bin", "4", "soon", "", "", ""), None, "load_step isn't readable"),
+    (None, ("gizmos", "9", "bad", "x", "u8", "0", "1", ""), "type_id, length or offset isn't readable"),
+])
+def test_bad_layout_rows(codex, table, field, message):
+    folder = codex / "specs" / "data"
+    if table:
+        rows = TABLES + [table] + ([("dupe", "d.txt", "kinds.bin", "4", "9", "", "", "")] if table[0] == "dupe" else [])
+        (folder / "tables.tsv").write_text("".join("\t".join(r) + "\n" for r in rows), encoding="utf-8")
+    if field:
+        (folder / "fields.tsv").write_text("".join("\t".join(r) + "\n" for r in FIELDS + [field]), encoding="utf-8")
+    with pytest.raises(binfmt.BinError, match=message):
+        binfmt.layouts()
+    assert message in tools.read_bin_table(str(folder / "gizmos.bin"))
+
+
+def test_bad_layout_encoding_and_ties(codex):
+    folder = codex / "specs" / "data"
+    (folder / "fields.tsv").write_bytes("\t".join(FIELDS[0]).encode() + b"\n\xff\xfe\n")
+    with pytest.raises(binfmt.BinError, match="isn't UTF-8"):
+        binfmt.layouts()
+    (folder / "fields.tsv").write_text("".join("\t".join(r) + "\n" for r in FIELDS), encoding="utf-8")
+    rows = TABLES + [("kinds_too", "k.txt", "kinds.bin", "4", "9", "", "", "")]
+    (folder / "tables.tsv").write_text("".join("\t".join(r) + "\n" for r in rows), encoding="utf-8")
+    with pytest.raises(binfmt.BinError, match="2 tables with 4-byte records"):
+        binfmt.load("kinds.bin", KINDS, binfmt.layouts())
+
+
+@pytest.mark.skipif(not os.environ.get("D2_114D_CODEX"), reason="set D2_114D_CODEX to a d2-114d-codex clone")
+def test_every_real_layout_decodes(monkeypatch):
+    """With the real codex layouts: a made-up record of every table decodes, field by field, without an error."""
+    monkeypatch.setattr(binfmt, "REPO", Path(os.environ["D2_114D_CODEX"]))
+    lay = binfmt.layouts()
+    assert len(lay.tables) > 80
+    for t in lay.tables.values():
+        rec = bytes((i * 37) & 0xFF for i in range(t.record_size))
+        for f in t.fields:
+            binfmt.render(f, binfmt.value(f, rec), binfmt.Links(lay, lambda name: None))
