@@ -34,6 +34,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import re
 import shutil
 import subprocess
@@ -125,7 +126,7 @@ class CodeBase:
     def __init__(self, name: str, repo: str, low_priority: tuple[str, ...] = (), pulls: bool = False,
                  releases: bool = False, extensions: tuple[str, ...] = (), sparse: tuple[str, ...] = (),
                  game: str = "", note: str = "", versions: tuple[str, ...] = (), *,
-                 paths: tuple[str, ...] = (), skip_dirs: set[str] = SKIP_DIRS) -> None:
+                 paths: tuple[str, ...] = (), skip_dirs: set[str] = SKIP_DIRS, pin: str = "") -> None:
         """name: shown in logs and errors. repo: 'owner/name' on GitHub, or 'owner/name.wiki' for a repo's wiki.
         low_priority: path prefixes (third-party code, tooling) listed after the game code in results, with '*'
         that can span directories. pulls: also keep the open pull requests. releases: also keep the release
@@ -139,7 +140,9 @@ class CodeBase:
         patterns ('/Source/' for a directory, '/docs/*.md' for its immediate files, '/specs/**/*.tsv' for files
         at any depth). These limits apply to unpacked tarballs too. Giving both paths and sparse raises
         ValueError. skip_dirs: directory names to omit anywhere in the index, defaulting to SKIP_DIRS. A source
-        can override it to keep files such as Rust's src/bin/."""
+        can override it to keep files such as Rust's src/bin/. pin: a full commit id to serve instead of the
+        repo's latest commit, so nothing new in the repo reaches the tools until someone reviews it and moves the
+        pin. The environment variable D2MCP_UNPIN=1 makes every source follow its latest commit again."""
         if paths and sparse:
             raise ValueError("Give either paths or sparse to CodeBase, not both.")
         self.name = name
@@ -160,6 +163,11 @@ class CodeBase:
         self.files: dict[str, list[str]] = {}  # repo-relative path -> lines
         self.commit = ""
         self.repo = repo
+        self.pin = "" if os.environ.get("D2MCP_UNPIN", "").strip() in ("1", "true", "yes") else pin.strip()
+        if self.pin and not re.fullmatch(r"[0-9a-f]{40}", self.pin):
+            raise ValueError(f"{name}: pin must be a full 40-character commit id")
+        if self.pin:
+            self.api_url = f"https://api.github.com/repos/{repo}/commits/{self.pin}"
         self.track_pulls = pulls
         self.pulls_file = DATA_DIR / f"{name.lower()}_pulls.json"
         self.pulls: list[PullRequest] = []
@@ -189,7 +197,8 @@ class CodeBase:
             if (self.clone_dir / ".git").exists():
                 # A shallow clone can't always fast-forward, so fetch the tip and reset to it instead of pulling.
                 blobs = ("--filter=blob:none",) if self.sparse else ()
-                code, out = await _git("fetch", "--depth", "1", *blobs, "origin", "HEAD", cwd=self.clone_dir)
+                code, out = await _git("fetch", "--depth", "1", *blobs, "origin", self.pin or "HEAD",
+                                       cwd=self.clone_dir)
                 if not code:
                     code, out = await _git("reset", "--hard", "FETCH_HEAD", cwd=self.clone_dir)
                 if code:
@@ -201,12 +210,26 @@ class CodeBase:
                                            self.repo_url, str(self.clone_dir))
                     if not code:
                         code, out = await _git("sparse-checkout", "set", "--no-cone", *self.sparse, cwd=self.clone_dir)
-                    if not code:
+                    if not code and not self.pin:
                         code, out = await _git("checkout", "-q", cwd=self.clone_dir)
                 else:
-                    code, out = await _git("clone", "--depth", "1", self.repo_url, str(self.clone_dir))
+                    code, out = await _git("clone", "--depth", "1", *(("--no-checkout",) if self.pin else ()),
+                                           self.repo_url, str(self.clone_dir))
+                if not code and self.pin:
+                    blobs = ("--filter=blob:none",) if self.sparse else ()
+                    code, out = await _git("fetch", "--depth", "1", *blobs, "origin", self.pin, cwd=self.clone_dir)
+                    if not code:
+                        code, out = await _git("reset", "-q", "--hard", "FETCH_HEAD", cwd=self.clone_dir)
                 if code:
                     log.error("%s clone failed: %s", self.name, out)
+                    return
+            if self.pin:
+                code, out = await _git("rev-parse", "HEAD", cwd=self.clone_dir)
+                if code or out.strip() != self.pin:
+                    # Never serve an unreviewed commit: leave this source unloaded until the pin can be checked out.
+                    log.error("%s is pinned to %s but the clone is at %s; not loading it", self.name, self.pin[:10],
+                              out.strip()[:10] or "?")
+                    self.files = {}
                     return
             await self._sync_versions()
             await asyncio.to_thread(self._load)
@@ -342,6 +365,8 @@ class CodeBase:
 
     async def load_local(self) -> None:
         """Load the copy on disk without fetching anything: what a restart does."""
+        if self.pin and _local_commit(self.clone_dir) != self.pin:
+            return  # not the reviewed commit (yet): sync() checks the pin out first
         if self.clone_dir.exists():
             await asyncio.to_thread(self._load)
         if self.track_pulls:
@@ -510,12 +535,14 @@ d2_114d_codex = CodeBase(
     extensions=(".tsv", ".java", ".py", ".sh"), low_priority=("tools/ghidra/",),
     note="Diablo II 1.14d only. Nugwa628's d2-114d-codex specs are CC BY 4.0 and its tools are MIT. "
          "Builds on Legbreak's Iblis Codex (https://github.com/CaptainLegbreak/Iblis-Codex).",
+    pin="e4497e1d23b7923c4507e6d94b2c8ec14bc56065",  # reviewed commit; move it in a PR to serve newer content
 )
 d2gamma = CodeBase(
     "d2gamma", "Nugwa628/d2gamma", paths=("/crates/**/*.rs", "/crates/**/*.md"), extensions=(".rs",),
     low_priority=("crates/*/tests/", "crates/*/generated.rs", "crates/test-fixtures/", "crates/mp-test/"),
     skip_dirs=SKIP_DIRS - {"bin"},
     note="Diablo II LoD 1.14d. Cite Nugwa628's MIT-licensed Rust reimplementation as d2gamma.",
+    pin="eaee24180a6ba85d130168d6cbdfac4a94a3845c",  # reviewed commit; move it in a PR to serve newer content
 )
 codebases = {"d2moo": codebase, "redivivus": redivivus, "d2hausos": d2hausos, "pvpgn": pvpgn, "d2ds": d2ds,
              "iblis-codex": iblis_codex, "d2-114d-codex": d2_114d_codex, "d2gamma": d2gamma}
@@ -533,6 +560,7 @@ d2r_spriteedit = CodeBase("D2R-SpriteEdit", "eezstreet/D2RModding-SpriteEdit", e
 d2rai_toolkit = CodeBase(
     "d2rAI-toolkit", "Nugwa628/d2rAI-toolkit", paths=("/knowledge/*.md", "/modkit/*.py"), extensions=(".py",),
     game="d2r",
+    pin="4029d2dc6c986243fab55fab569c3ea61d7c4018",  # reviewed commit; move it in a PR to serve newer content
 )
 d2r_codebases = {"d2rmm": d2rmm, "d2rmm-mods": d2rmm_mods, "d2r-vanilla": d2r_vanilla, "d2r-howto": d2r_howto,
                  "d2rl-plugins": d2rl_plugins, "d2r-spriteedit": d2r_spriteedit, "d2rai-toolkit": d2rai_toolkit}

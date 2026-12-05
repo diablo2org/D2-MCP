@@ -296,6 +296,8 @@ A source is a module in `d2mcp/` that owns one kind of data, plus its tools in `
 
 To add a code repository instead, add a `CodeBase` to `d2mcp/d2moo.py`. Only public repositories, and say in the tool descriptions what it is and which game version it's for.
 
+A new repository, or one its own author proposes, is added with `pin=` set to the full commit id that was reviewed. The server then serves that commit and nothing newer: to update it, open a pull request that moves the pin, so the change is reviewed before it reaches anyone using the public server. Sources from long-standing projects follow their latest commit. `D2MCP_UNPIN=1` makes every source follow its latest commit, for a local server.
+
 ## Tests
 
 ```bash
