@@ -1,0 +1,29 @@
+# Fly.io config for the hosted server. Set app and D2MCP_ALLOWED_HOSTS to yours.
+app = "d2-mcp"
+primary_region = "iad"
+
+[env]
+  D2MCP_ALLOWED_HOSTS = "mcp.diablo2.org,d2-mcp.fly.dev"
+
+[[mounts]]
+  source = "d2mcp_data"
+  destination = "/data"
+  initial_size = "5gb"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = "suspend"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "60s"
+    method = "GET"
+    path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "1gb"

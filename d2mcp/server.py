@@ -111,8 +111,15 @@ def main() -> None:
         allowed_origins=[f"https://{h}" for h in hosts],
     )
     log.info("Serving over HTTP on %s:%d/mcp with groups: %s", args.host, args.port, ", ".join(groups))
-    build_server(groups=groups, host=args.host, port=args.port, stateless_http=True, json_response=True,
-                 transport_security=security).run("streamable-http")
+    mcp = build_server(groups=groups, host=args.host, port=args.port, stateless_http=True, json_response=True,
+                       transport_security=security)
+
+    @mcp.custom_route("/healthz", methods=["GET"])
+    async def healthz(_request):  # for a host's health check
+        from starlette.responses import PlainTextResponse
+        return PlainTextResponse("ok")
+
+    mcp.run("streamable-http")
 
 
 if __name__ == "__main__":
