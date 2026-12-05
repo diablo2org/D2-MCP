@@ -2,28 +2,28 @@
 Character saves (.d2s): what one save file holds, read from a path on the user's own disk. Nothing is written.
 
 Formats read:
-- Legacy 1.10 to 1.14d (version 96): header, checksum, the stats ("gf") and class skills ("if"), and every item
+- Legacy version 96 (layout from 1.14d): header, checksum, the stats ("gf") and class skills ("if"), and every item
   record (player items with their socketed children, the corpse, the mercenary's items, the Iron Golem's item).
-- Resurrected (version 97 to 99, and 105 from Reign of the Warlock on): header, checksum, stats and skills, and the
-  player item list's count. Resurrected's item records store the item code Huffman-coded with a tree that isn't
-  public in any source used here, so item records aren't decoded for it; nothing past the item count is guessed.
-- Older Legacy saves (1.09 and before) and other Resurrected versions: the header's common fields only. A save in
-  D2RLoader's extended format (bytes 6-7 read "RD") is named as such and read no further.
+- Resurrected version 105: header, checksum, stats and skills, and the player item list's count. Its item records
+  aren't decoded by this reader; nothing past the item count is guessed.
+- Any other version: the signature, size field and checksum only. A save in D2RLoader's extended format (bytes 6-7
+  read "RD") is named as such and read no further.
 
 Widths come from a table set loaded in gamedata (itemstatcost.txt): the stats section uses each stat's CSvBits,
 CSvParam and CSvSigned; item properties use Save Bits, Save Add and Save Param Bits. Items also need weapons, armor,
 misc and itemtypes; skill names come from skills.txt. Without a table set, the stats section is read with the
-vanilla widths (the same in every Legacy patch from 1.10 and in Resurrected's own files) and items are counted only.
+vanilla widths (measured on 1.14d's itemstatcost.txt) and items are counted only.
 
 Layout and rules ported (rewritten here in Python) from:
-- Nugwa628/d2-114d-codex, specs/formats/d2s.md and specs/items/bitstream.md
-  (https://github.com/Nugwa628/d2-114d-codex, CC BY 4.0, adapted): the 1.14d header, checksum, sections, stats
-  section and the save item record. That work builds on Legbreak's Iblis Codex
+- "Spec: Formats — Character save (.d2s, version 0x60)" and "Spec: Items — Item bit stream" by Nugwa,
+  specs/formats/d2s.md and specs/items/bitstream.md in https://github.com/Nugwa628/d2-114d-codex, licensed CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/), adapted: the 1.14d header, checksum, sections, stats section and
+  the save item record. That work builds on Legbreak's Iblis Codex
   (https://github.com/CaptainLegbreak/Iblis-Codex, MIT), the 1.14d reconstruction it starts from.
 - Nugwa628/114d-automated-test-suite, tools/d2s_check.py (MIT): the save checker this reader follows section by
   section, including the grouped item stats.
 - Nugwa628/d2rAI-toolkit, modkit/saves.py, knowledge/saves.md and knowledge/item-format.md (MIT): the Resurrected
-  header, the version 105 offsets and the extended-format marker.
+  version 105 offsets, its hardcore and died bits, and the extended-format marker.
 - Nugwa628/d2gamma, crates/d2-formats/src/d2s.rs (MIT): the status bits and section constants.
 """
 
@@ -36,18 +36,17 @@ from . import dropcalc_data as dd
 from .gamedata import D2R_VERSIONS, DEFAULT_VERSION, gamedata
 
 SIGNATURE = 0xAA55AA55
-LEGACY = 96                      # 1.10 to 1.14d
-D2R_EARLY = (97, 98, 99)         # Resurrected before 3.0
-D2R_LATEST = 105                 # Resurrected 3.0 on (Reign of the Warlock)
-MAX_FILE = 1 << 20               # Legacy saves are at most 8 KB and Resurrected's 16 KB; refuse anything far bigger
+LEGACY = 96                      # the version 1.14d writes
+D2R_LATEST = 105                 # the Resurrected version whose layout is documented in the sources
+MAX_FILE = 1 << 20               # a 1.14d save is at most 8 KB; refuse anything far bigger
 STAT_END = 0x1FF
 
-CLASSES = ("Amazon", "Sorceress", "Necromancer", "Paladin", "Barbarian", "Druid", "Assassin", "Warlock")
+CLASSES = ("Amazon", "Sorceress", "Necromancer", "Paladin", "Barbarian", "Druid", "Assassin")
 CLASS_CODES = ("ama", "sor", "nec", "pal", "bar", "dru", "ass")
 VANILLA_FIRST_SKILL = (6, 36, 66, 96, 126, 221, 251)  # the first class skill id of each class in vanilla skills.txt
 
 # The stats section's widths in vanilla itemstatcost.txt (CSvBits; no vanilla stat has CSvParam or CSvSigned), used
-# when no table set is given. Measured on 1.14d by the codex; the same in every patch from 1.10.
+# when no table set is given. Measured on 1.14d's table by the codex; other versions aren't vouched for.
 VANILLA_STATS = {
     0: ("strength", 10), 1: ("energy", 10), 2: ("dexterity", 10), 3: ("vitality", 10), 4: ("statpts", 10),
     5: ("newskills", 8), 6: ("hitpoints", 21), 7: ("maxhp", 21), 8: ("mana", 21), 9: ("maxmana", 21),
@@ -102,15 +101,15 @@ class Bits:
         self.pos = end
         return (chunk >> (end - n - start * 8)) & ((1 << n) - 1)
 
-    def chars(self, limit: int = 32) -> str:
-        """7-bit characters up to and including a 0 (ear and personalized names)."""
+    def chars(self, limit: int = 17) -> str:
+        """7-bit characters up to and including a 0 (ear and personalized names: at most 16 before the 0)."""
         out = []
         for _ in range(limit):
             c = self.read(7)
             if c == 0:
-                break
+                return "".join(out)
             out.append(chr(c))
-        return "".join(out)
+        raise SaveError(f"a name in {self.what} has no end within {limit} characters")
 
     def end_byte(self) -> int:
         return (self.pos + 7) >> 3
@@ -166,6 +165,7 @@ class SaveTables:
                 code = it.get(row, "Code")
                 if code:
                     self.types[code] = (it.get(row, "Equiv1"), it.get(row, "Equiv2"))
+        self._is: dict[tuple[str, str], bool] = {}
         self._uniques = self._names("uniqueitems")
         self._sets = self._names("setitems")
 
@@ -184,12 +184,23 @@ class SaveTables:
         name = self.stats.get(sid, {}).get("name")
         return str(name) if name else VANILLA_STATS.get(sid, (f"stat {sid}",))[0]
 
-    def is_type(self, code: str, target: str, depth: int = 0) -> bool:
-        if not code or depth > 20:
-            return False
-        if code == target:
-            return True
-        return any(self.is_type(e, target, depth + 1) for e in self.types.get(code, ()))
+    def is_type(self, code: str, target: str) -> bool:
+        """Whether item type `code` is `target` or counts as it through Equiv1/Equiv2 (each type visited once)."""
+        key = (code, target)
+        if key not in self._is:
+            seen, todo = set(), [code]
+            while todo:
+                c = todo.pop()
+                if not c or c in seen:
+                    continue
+                if c == target:
+                    break
+                seen.add(c)
+                todo.extend(self.types.get(c, ()))
+            else:
+                c = None
+            self._is[key] = c == target
+        return self._is[key]
 
     def unique_name(self, i: int) -> str | None:
         return self._uniques[i] if 0 <= i < len(self._uniques) else None
@@ -248,7 +259,7 @@ class Layout:
     header: int              # header size, where the quests section starts
     name_at: int
     name_end: int
-    status_at: int           # u16: flags in the low byte, acts completed in bits 8-12
+    status_at: int           # Legacy: u16, flags in the low byte, acts completed in bits 8-12; version 105: u32
     class_at: int
     skill_count_at: int
     level_at: int
@@ -259,11 +270,9 @@ class Layout:
     merc_at: int
 
 
-LEGACY_LAYOUT = Layout("legacy", "Legacy 1.10-1.14d", 0x14F, 0x14, 0x24, 0x24, 0x28, 0x2A, 0x2B, 0x2C, 0x30, 0xA8,
-                       0xAB, 0xAF)
-D2R_EARLY_LAYOUT = Layout("d2r", "Resurrected (before 3.0)", 0x14F, 0x10B, 0x14F, 0x14, 0x18, 0x1A, 0x1B, 0x1C,
-                          0x20, 0x98, 0x9B, 0x9F)
-D2R_LATEST_LAYOUT = Layout("d2r", "Resurrected 3.0 on", 0x193, 0x12B, 0x193, 0x14, 0x18, 0x1A, 0x1B, 0x1C, 0x20,
+LEGACY_LAYOUT = Layout("legacy", "Legacy (layout from 1.14d)", 0x14F, 0x14, 0x24, 0x24, 0x28, 0x2A, 0x2B, 0x2C,
+                       0x30, 0xA8, 0xAB, 0xAF)
+D2R_LATEST_LAYOUT = Layout("d2r", "Resurrected", 0x193, 0x12B, 0x193, 0x14, 0x18, 0x1A, 0x1B, 0x1C, 0x20,
                            0x98, 0x9B, 0x9F)
 
 
@@ -368,8 +377,6 @@ def _u32(d: bytes, at: int) -> int:
 def layout_for(version: int) -> Layout | None:
     if version == LEGACY:
         return LEGACY_LAYOUT
-    if version in D2R_EARLY:
-        return D2R_EARLY_LAYOUT
     if version == D2R_LATEST:
         return D2R_LATEST_LAYOUT
     return None
@@ -392,7 +399,7 @@ def read_header(data: bytes) -> Save:
         raise SaveError(f"the file ends inside the header ({len(data)} of {lay.header} bytes)")
     raw = data[lay.name_at:lay.name_end].split(b"\0", 1)[0]
     s.name = raw.decode("utf-8" if lay.family == "d2r" else "latin-1", "replace")
-    s.status = _u16(data, lay.status_at)
+    s.status = (_u16 if lay.family == "legacy" else _u32)(data, lay.status_at)
     s.cls = data[lay.class_at]
     s.skill_count = data[lay.skill_count_at]
     s.level = data[lay.level_at]
@@ -468,7 +475,7 @@ def read_skills(data: bytes, at: int, s: Save, t: SaveTables | None) -> int:
 
 
 # ----------------------------------------------------------------------
-# Items (Legacy 1.10-1.14d)
+# Items (Legacy version 96)
 
 
 def _props(r: Bits, t: SaveTables) -> list[Stat]:
@@ -477,13 +484,13 @@ def _props(r: Bits, t: SaveTables) -> list[Stat]:
         sid = r.read(9)
         if sid == STAT_END:
             return out
+        if sid == 326:  # only its id is saved (1.14d's own table never writes it: Save Bits 0)
+            out.append(Stat(sid, t.stat_name(sid), None, 1))
+            continue
         bits = t.width(sid, "bits")
         if sid not in t.stats or not bits:
             raise SaveError(f"property {sid} has no Save Bits in the {t.version} tables: the save was written with "
                             "other tables, or the record is damaged")
-        if sid == 326:  # only its id is saved
-            out.append(Stat(sid, t.stat_name(sid), None, 1))
-            continue
         pb = t.width(sid, "param")
         param = r.read(pb) if pb and sid not in GROUPED else None
         out.append(Stat(sid, t.stat_name(sid), param, r.read(bits) - t.width(sid, "add")))
@@ -497,12 +504,16 @@ def _trailer(r: Bits) -> None:
         r.read(32), r.read(32), r.read(32)
 
 
-def read_item(data: bytes, at: int, t: SaveTables) -> Item:
-    """One Legacy item record starting at byte `at` (its own 'JM'), without its socketed children."""
-    if data[at:at + 2] != b"JM":
+def read_item(data: bytes, at: int, t: SaveTables, save: bool = True) -> Item:
+    """One Legacy item record starting at byte `at` (its own 'JM'), without its socketed children.
+
+    save=False reads the record as the game sends it to a client instead (no 'JM', seed or trailer; an unidentified
+    item stops before its affixes' values and lists): the form of the codex's recorded test vectors, which is how
+    this reader is checked against real 1.14d data."""
+    if save and data[at:at + 2] != b"JM":
         raise SaveError(f"no item record ('JM') at byte {at:#x}")
     it = Item(offset=at)
-    r = Bits(data, at + 2, f"the item at byte {at:#x}")
+    r = Bits(data, at + 2 if save else at, f"the item at byte {at:#x}")
     it.flags = r.read(32)
     r.read(10)  # item format version
     it.mode = r.read(3)
@@ -526,7 +537,8 @@ def read_item(data: bytes, at: int, t: SaveTables) -> Item:
                 it.gold = r.read(32 if r.read(1) else 12)
             if dd.to_int(base["quest"]) and dd.to_int(base["questdiffcheck"]):
                 it.detail.append(f"quest difficulty {r.read(t.width(356, 'bits')) - t.width(356, 'add')}")
-        _trailer(r)
+        if save:
+            _trailer(r)
         it.length = r.end_byte() - at
         return it
 
@@ -537,15 +549,21 @@ def read_item(data: bytes, at: int, t: SaveTables) -> Item:
     it.name = base["name"]
     kind = base["type"]
     it.filled = r.read(3)
-    r.read(32)  # the item's seed
+    if save:
+        r.read(32)  # the item's seed
     it.level = r.read(7)
     q = it.quality = r.read(4)
     if r.read(1):
         r.read(3)  # graphic variant
     if r.read(1):
         it.detail.append(f"auto affix {r.read(11)}")
+    shown = save or bool(it.flags & F_IDENTIFIED)
     if q in (1, 3):
         r.read(3)
+    elif not shown and q in (4, 5, 7, 9):
+        pass
+    elif not shown and q in (6, 8):
+        [r.read(11) for _ in range(6) if r.read(1)]
     elif q == 4:
         it.detail.append(f"prefix {r.read(11)}, suffix {r.read(11)}")
     elif q in (5, 7):
@@ -560,7 +578,7 @@ def read_item(data: bytes, at: int, t: SaveTables) -> Item:
     elif q == 9:
         r.read(8), r.read(8)
     else:
-        if t.is_type(kind, "char"):
+        if t.is_type(kind, "char") and shown:
             r.read(1)
             r.read(11)
         if t.is_type(kind, "body") and not t.is_type(kind, "play"):
@@ -574,7 +592,8 @@ def read_item(data: bytes, at: int, t: SaveTables) -> Item:
         it.ear = f"{r.chars()} ({CLASSES[cls] if cls < len(CLASSES) else cls}, level {lvl})"
     elif it.flags & F_PERSONALIZED:
         it.personalized = r.chars()
-    _trailer(r)
+    if save:
+        _trailer(r)
     if t.is_type(kind, "armo"):
         it.defense = r.read(t.width(31, "bits")) - t.width(31, "add")
         top = r.read(t.width(73, "bits"))
@@ -588,13 +607,19 @@ def read_item(data: bytes, at: int, t: SaveTables) -> Item:
         it.quantity = r.read(9)
     if it.flags & F_SOCKETED:
         it.sockets = r.read(t.width(194, "bits"))
+    if not shown:
+        it.length = r.end_byte() - at
+        return it
     if q in QUALITIES:
         mask = r.read(5) if q == 5 else 0
         it.props.append(("", _props(r, t)))
-        for i in range(5):  # one list per set bit of the set mask: the bonuses for 2, 3... items worn
-            if mask >> i & 1:
-                it.props.append((f"set bonus {i + 2} items", _props(r, t)))
-        if it.flags & F_RUNEWORD:
+        # One list per set bit of the set mask; a runeword item has a terminator in every slot below the highest bit,
+        # whether the slot has a list or not, then the runeword list.
+        rw = bool(it.flags & F_RUNEWORD)
+        for i in range(mask.bit_length()):
+            if mask >> i & 1 or rw:
+                it.props.append((f"set list {i}", _props(r, t)))
+        if rw:
             it.props.append(("runeword", _props(r, t)))
     elif r.read(9) != STAT_END:
         raise SaveError(f"the item at byte {at:#x} has quality {q} and a property list")
@@ -644,7 +669,7 @@ def read_legacy_items(data: bytes, at: int, s: Save, t: SaveTables) -> None:
     corpses = _u16(data, at + 2)
     at += 4
     if corpses > 1:
-        s.warnings.append(f"{corpses} corpses: the game loads 0 or 1")
+        s.warnings.append(f"{corpses} corpses: the game refuses a save with more than one")
     for n in range(corpses):
         lst, at = read_list(data, at + 12, t, "corpse")  # 12 bytes the game skips, then the list
         s.lists.append(lst)
@@ -687,7 +712,7 @@ def read_legacy_items(data: bytes, at: int, s: Save, t: SaveTables) -> None:
 def read_save(data: bytes, t: SaveTables | None) -> Save:
     """Everything this reader understands in a save. Raises SaveError when the file isn't a save at all."""
     s = read_header(data)
-    if s.layout is None or s.status & 1:
+    if s.layout is None or (s.family == "legacy" and s.status & 1):
         return s
     try:
         at = _check_fixed_sections(data, s)

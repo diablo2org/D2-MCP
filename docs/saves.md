@@ -20,17 +20,15 @@ s.checksum_ok, s.stats, s.skills, s.lists[0].items
 
 | Save | Version | Read |
 | --- | --- | --- |
-| Legacy 1.10 to 1.14d | 96 | everything: header, stats, skills, the player's items with what's socketed in them, the corpse, the mercenary's items, the Iron Golem's item |
-| Resurrected before 3.0 | 97 to 99 | header, stats, skills, and how many items the player list holds |
-| Resurrected 3.0 on (Reign of the Warlock) | 105 | the same |
-| Legacy 1.09 and older, other Resurrected versions | below 96, 100 to 104 | signature, size and checksum |
+| Legacy (layout from 1.14d) | 96 | everything: header, stats, skills, the player's items with what's socketed in them, the corpse, the mercenary's items, the Iron Golem's item |
+| Resurrected | 105 | header (the flags word raw, with only hardcore 0x4 and has-died 0x8 named), stats, skills, and how many items the player list holds |
+| Any other version | | signature, size and checksum |
 | D2RLoader's extended format (bytes 6-7 read `RD`) | | signature, size and checksum, and that it's the extended format |
 
-Resurrected's item records store each item's code Huffman-coded, with a tree that none of the sources used here
-publishes, so they aren't decoded; the reply says so rather than guessing. Resurrected moved the header fields
-(status 0x14, class 0x18, level 0x1B, mercenary 0x9F) and keeps the name at 0x12B in version 105, whose header is
-403 bytes instead of 335. The version 97-99 name offset (0x10B) is taken from public format notes and hasn't been
-checked on a real save here.
+This reader doesn't decode Resurrected's item records, so for version 105 it stops at the item count and says so.
+Its header is 403 bytes instead of 335, with the name at 0x12B, status at 0x14, class at 0x18, level at 0x1B and
+the mercenary at 0x9F; the sections follow in the same order as Legacy's. Other versions are left alone: their
+layouts aren't documented in the sources used here.
 
 Per item: base name and code, where it is (inventory, cube or stash cell, body slot, belt slot, socket, cursor),
 simple (compact) or full, quality, item level, ethereal, identified, sockets and the items in them, runeword,
@@ -55,9 +53,10 @@ zero. A wrong checksum or size field is reported (the game refuses such a save) 
 
   A mod's save must be read with the mod's own tables: a mod that changes a width in `itemstatcost.txt` writes
   saves the vanilla tables can't read, and the reply says which stat didn't fit.
-- **Without a table set**, the stats section is read with the vanilla widths (strength to stat points 10 bits,
-  new skills 8, life, mana and stamina 21, level 7, experience 32, gold 25), skill ids assume vanilla
-  `skills.txt`, and items are only counted.
+- **Without a table set**, the stats section is read with the vanilla widths measured on 1.14d's
+  `itemstatcost.txt` (strength to stat points 10 bits, new skills 8, life, mana and stamina 21, level 7,
+  experience 32, gold 25), skill ids assume vanilla `skills.txt`, and items are only counted. Other versions'
+  widths aren't vouched for: give their tables.
 
 Life, mana and stamina are kept in 1/256 points; the reply shows them in points, with the stored value when it
 has a fraction.
@@ -66,14 +65,16 @@ has a fraction.
 
 Ported to Python from these, with thanks:
 
-- [Nugwa628/d2-114d-codex](https://github.com/Nugwa628/d2-114d-codex), *specs/formats/d2s.md* and
-  *specs/items/bitstream.md* (CC BY 4.0, adapted): the 1.14d header, checksum, sections, stats section and save
-  item record. The codex builds on Legbreak's [Iblis Codex](https://github.com/CaptainLegbreak/Iblis-Codex) (MIT).
+- *Spec: Formats — Character save (.d2s, version 0x60)* (`specs/formats/d2s.md`) and *Spec: Items — Item bit
+  stream* (`specs/items/bitstream.md`) by Nugwa, in [Nugwa628/d2-114d-codex](https://github.com/Nugwa628/d2-114d-codex),
+  licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); adapted (rewritten as code, and the
+  recorded item vectors B1-B10 used as test fixtures). The codex builds on Legbreak's
+  [Iblis Codex](https://github.com/CaptainLegbreak/Iblis-Codex) (MIT), the 1.14d reconstruction it starts from.
 - [Nugwa628/114d-automated-test-suite](https://github.com/Nugwa628/114d-automated-test-suite),
   *tools/d2s_check.py* (MIT): the save checker this reader follows section by section.
 - [Nugwa628/d2rAI-toolkit](https://github.com/Nugwa628/d2rAI-toolkit), *modkit/saves.py*,
-  *knowledge/saves.md* and *knowledge/item-format.md* (MIT): Resurrected's header and version 105 offsets, and the
-  extended-format marker.
+  *knowledge/saves.md* and *knowledge/item-format.md* (MIT): Resurrected's version 105 header, the hardcore and
+  died bits, and the extended-format marker.
 - [Nugwa628/d2gamma](https://github.com/Nugwa628/d2gamma), *crates/d2-formats/src/d2s.rs* (MIT): status bits and
   section constants.
 
@@ -81,6 +82,7 @@ Ported to Python from these, with thanks:
 
 - Resurrected item records aren't decoded (above). Nor are the quest, waypoint and NPC sections: their markers
   are checked, their contents not reported.
-- Set items' bonus lists are read one per set bit of the item's 5-bit mask.
-- The tests use saves made up in the test, not real saves; the layout was checked against real 1.14d saves by the
-  sources above.
+- Set items' lists are read one per set bit of the item's 5-bit mask; on a runeword item every slot below the
+  highest bit has a terminator, then comes the runeword list (as the 1.14d writer lays them out).
+- The tests use saves made up in the test, not real saves, plus the codex's ten recorded 1.14d item streams
+  (read in the form the game sends to a client: the same record without the save-only fields).

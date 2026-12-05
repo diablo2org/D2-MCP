@@ -111,7 +111,7 @@ The repository holds code only. It ships no game files, data tables or site cont
 
 **Saves** (a character save on your own disk, read with an imported table set's widths; see [docs/saves.md](docs/saves.md))
 
-- `inspect_save`: what a `.d2s` holds: header and checksum, character, progress, mercenary, stats, class skills, and every item for Legacy 1.10 to 1.14d (Resurrected: all but the item records). Read-only.
+- `inspect_save`: what a `.d2s` holds: header and checksum, character, progress, mercenary, stats, class skills, and every item for Legacy version 96 saves (Resurrected version 105: all but the item records). Read-only.
 
 Groups beyond the calculator live in their own modules (`d2mcp/tools_<group>.py`) and read files at paths you give them, so a hosted server can leave them out with `groups=`.
 

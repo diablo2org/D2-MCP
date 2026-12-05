@@ -46,16 +46,21 @@ def _date(t: int) -> str:
         return str(t)
 
 
+def _last_town(s: sv.Save) -> str:
+    here = [(i, b) for i, b in enumerate(s.town) if b & 0x80]
+    if not here:
+        return ""
+    i, b = here[0]
+    return f"last played in {DIFFICULTIES[i]}, Act {(b & 0x7F) + 1}"
+
+
 def _progress(s: sv.Save) -> str:
     p = s.acts_completed
     per = 5 if s.expansion else 4
     done = [d for i, d in enumerate(DIFFICULTIES) if p >= per * (i + 1)]
     line = f"{p} acts completed" + (f" ({', '.join(done)} finished)" if done else "")
-    here = [(i, b) for i, b in enumerate(s.town) if b & 0x80]
-    if here:
-        i, b = here[0]
-        line += f"; last played in {DIFFICULTIES[i]}, Act {(b & 0x7F) + 1}"
-    return line
+    town = _last_town(s)
+    return line + (f"; {town}" if town else "")
 
 
 def _merc(s: sv.Save, t: "sv.SaveTables | None") -> str:
@@ -154,9 +159,8 @@ def _items(s: sv.Save, t: "sv.SaveTables | None", detail: bool, start: int) -> l
         lst = s.lists[0] if s.lists else None
         if lst is not None and lst.count is not None:
             out.append(f"Items: the player list holds {lst.count} item{'s' if lst.count != 1 else ''} (not counting "
-                       "socketed ones). Resurrected's item records aren't decoded here: their item codes are "
-                       "Huffman-coded with a tree no source used here publishes, so the items themselves, the "
-                       "corpse and the mercenary's items aren't listed.")
+                       "socketed ones). This reader doesn't decode Resurrected's item records, so the items "
+                       "themselves, the corpse and the mercenary's items aren't listed.")
         elif lst is not None:
             out.append(f"Items: {lst.error}.")
         return out
@@ -170,7 +174,7 @@ def _items(s: sv.Save, t: "sv.SaveTables | None", detail: bool, start: int) -> l
     shown = 0
     for lst in s.lists + ([s.golem] if s.golem else []):
         kids = sum(len(i.children) for i in lst.items)
-        out.append(f"{lst.label.capitalize()} items: {lst.count}" + (f" (+{kids} socketed)" if kids else "")
+        out.append(f"{lst.label[:1].upper() + lst.label[1:]} items: {lst.count}" + (f" (+{kids} socketed)" if kids else "")
                    + (":" if lst.items else ""))
         for it in lst.items:
             n += 1
@@ -205,11 +209,28 @@ def _report(p: Path, s: sv.Save, t: "sv.SaveTables | None", tables_line: str, de
                    "ids whose widths aren't documented, so nothing past the header is read.")
         return "\n".join(out)
     if s.layout is None:
-        what = ("a Legacy save older than 1.10 (version below 96)" if s.version < sv.LEGACY else
-                f"a Resurrected version this reader has no layout for (it knows 96 to 99 and 105)")
-        out.append(f"This is {what}: only the signature, size and checksum are read.")
+        out.append(f"This reader has no layout for version {s.version} (it reads 96 and 105): only the signature, "
+                   "size and checksum are read.")
         return "\n".join(out)
-    cls = sv.CLASSES[s.cls] if s.cls < len(sv.CLASSES) and (s.cls < 7 or s.family == "d2r") else f"class {s.cls}"
+    cls = sv.CLASSES[s.cls] if s.cls < len(sv.CLASSES) else f"class {s.cls}"
+    if s.family == "d2r":
+        # Only two bits of this word are documented for version 105: 0x4 hardcore, 0x8 has died.
+        flags = [f"flags word {s.status:#010x}"]
+        flags += [what for bit, what in ((0x04, "hardcore"), (0x08, "has died")) if s.status & bit]
+        dates = [f"{what} {_date(t)}" for what, t in (("created", s.created), ("last played", s.saved)) if t]
+        out.append(f"Character: {s.name or '(no name)'}, level {s.level} {cls}; {', '.join(flags)}."
+                   + (f" {'; '.join(dates).capitalize()}." if dates else ""))
+        town = _last_town(s)
+        if town:
+            out.append(f"Progress: {town} (acts completed aren't decoded for this version).")
+        out.append(f"Mercenary: {_merc(s, t)}.")
+        for line in (_stats(s), _skills(s, t)):
+            if line:
+                out.append(line)
+        out += _items(s, t, detail, start)
+        if s.warnings:
+            out.append("Problems: " + "; ".join(s.warnings) + ".")
+        return "\n".join(out)
     flags = ["expansion" if s.expansion else "classic"]
     if s.status & 0x04:
         flags.append("hardcore")
@@ -253,9 +274,9 @@ def tools() -> list[Callable]:
         for a Resurrected save) is used when loaded. A mod's save needs the mod's own tables: its itemstatcost.txt
         sets the stat widths. item_detail: list each item's properties (stat name=value), its affix ids and set or
         unique row. item_start: skip this many items (the reply lists up to 60 at a time).
-        Reads Legacy 1.10 to 1.14d saves (version 96) completely. Resurrected saves (versions 97 to 99, and 105
-        from 3.0): header, stats and skills, and the item count only, since Resurrected item codes are Huffman-coded
-        and aren't decoded here. 1.09 and older saves, and D2RLoader's extended format: the header checks only.
+        Reads Legacy version 96 saves (the layout 1.14d writes) completely. Resurrected version 105 saves: header
+        (with the flags word raw), stats and skills, and the item count only; this reader doesn't decode their item
+        records. Other versions, and D2RLoader's extended format: the signature, size and checksum only.
         Affix ids and the runeword field are given as stored, not as names."""
         try:
             p, data = _read(path)
