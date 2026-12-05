@@ -73,6 +73,14 @@ The repository holds code only. It ships no game files, data tables or site cont
 
 - `calculate`: a sandboxed calculator for odds, expected values, breakpoints and small simulations.
 
+**Archives** (MPQ archives and string tables on your own disk; see [docs/archives.md](docs/archives.md))
+
+- `mpq_list`, `mpq_read`, `mpq_extract`: list an MPQ, read one file in it, or extract files by name or pattern.
+- `mpq_create`: build an MPQ from a folder.
+- `read_strings`: look up or search the game's strings in `.tbl` files or an MPQ.
+- `tbl_to_json`, `json_to_tbl`: convert a string table to editable JSON and back.
+- `bin_table_info`: what a compiled `.bin` data table holds.
+
 **Sprites** (DC6, DCC and COF files on your own disk; see [docs/sprites.md](docs/sprites.md))
 
 - `sprite_info`: what a sprite or COF holds: directions, frames, sizes, offsets, layers, warnings.
