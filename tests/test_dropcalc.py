@@ -280,7 +280,7 @@ def test_no_data(monkeypatch, tmp_path):
 
 def test_tools(tables):
     t = {f.__name__: f for f in tools()}
-    assert list(t) == ["drop_chances", "monster_stats", "item_affixes"]
+    assert list(t) == ["drop_chances", "monster_stats", "item_affixes", "hit_chance"]
     assert all(f.__doc__ for f in t.values())
     out = t["drop_chances"]("zombie", "hell", area="Graveyard", item="cap", version=V)
     assert V in out and "Mon B" in out and "100%" in out
