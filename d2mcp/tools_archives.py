@@ -645,24 +645,39 @@ def read_strings(source: str | list[str], key: str | None = None, search: str | 
     return "\n".join(out)
 
 
+_STRING_FOLDERS = ("strings", "strings-legacy")
+
+
 def _d2r_files(source, what: str) -> tuple[list[tuple[str, list[dict]]], int | None]:
-    """The Resurrected strings files in source (as read_strings takes it, or a mod folder holding
-    data/local/lng/strings), and the next id from a next_string_id.txt beside them, if there is one."""
+    """The Resurrected strings files in source, as (label, entries), and the next id from a next_string_id.txt near
+    them, if there is one. source is what read_strings takes, or a mod folder holding data/local/lng/strings and
+    strings-legacy (both are read). A file in a strings-legacy folder is labelled strings-legacy/<name>, so a mod's
+    file is compared with the game's file of that folder and name."""
     items = [source] if isinstance(source, str) else list(source or ())
-    resolved, start = [], None
+    files: list[tuple[str, list[dict]]] = []
+    start = None
+    problems: list[str] = []
     for item in items:
         p = _path(item)
+        folders = [p]
         if p.is_dir() and not any(p.glob("*.json")):
-            found = _find_folder(p, ("data", "local", "lng", "strings"))
-            p = found if found is not None else p
-        resolved.append(str(p))
-        for where in (p.parent, p):
-            note = where / "next_string_id.txt"
-            if start is None and note.is_file():
-                numbers = re.findall(r"^\s*(\d+)\s*$", note.read_text(encoding="utf-8-sig", errors="replace"), re.M)
-                start = int(numbers[0]) if numbers else None
-    sources, problems = _load_sources(resolved, None)
-    files = [(s.label, s.d2r) for s in sources if s.d2r is not None]
+            for lng in (p, _find_folder(p, ("data", "local", "lng"))):
+                found = [lng / n for n in _STRING_FOLDERS if lng is not None and (lng / n).is_dir()]
+                if found:
+                    folders = found
+                    break
+        for folder in folders:
+            for where in (folder.parent, folder, folder.parent.parent):
+                note = where / "next_string_id.txt"
+                if start is None and note.is_file():
+                    numbers = re.findall(r"^\s*(\d+)\s*$", note.read_text(encoding="utf-8-sig", errors="replace"),
+                                         re.M)
+                    start = int(numbers[0]) if numbers else None
+            home = folder if folder.is_dir() else folder.parent
+            prefix = "strings-legacy/" if home.name.lower() == "strings-legacy" else ""
+            sources, found_problems = _load_sources(str(folder), None)
+            problems += found_problems
+            files += [(prefix + s.label, s.d2r) for s in sources if s.d2r is not None]
     if problems:
         raise tbl.TblError(f"{what}: " + " ".join(problems))
     if not files:
@@ -673,26 +688,30 @@ def _d2r_files(source, what: str) -> tuple[list[tuple[str, list[dict]]], int | N
 
 @_safe
 def check_strings(mod: str | list[str], vanilla: str | list[str], limit: int = 100) -> str:
-    """Check a mod's Diablo II: Resurrected string files for the mistakes that crash the game or break its text, by
-    comparing them with the game's own. mod: the mod's data/local/lng/strings folder, or a mod folder holding it, or
-    its .json files (a list of paths works). vanilla: the same for the game's own strings, extracted from your
-    install; the check is only as complete as the files given, so give all of them (a mod folder's strings-legacy
-    is a separate run). If a next_string_id.txt sits beside the vanilla strings folder the search for a free id
-    starts from it. limit: findings shown, 1 to 1000 (default 100); the counts are always complete.
-    Checks: placeholders (a string whose printf-style placeholders, %d, %s, %+d, %1$s, differ in number, order or
-    type from the game's string of the same key and language; the game formats some strings itself, and a missing
-    argument crashes it; %% is a literal percent sign and takes none); ids (a new key whose id shares its low 16
-    bits with a string the game or the mod already has, since the game matches ids by the low 16 bits; ids above
-    65,535; one key with different ids in different files); duplicate keys the game's file doesn't have; languages
-    (strings missing a language field the mod's files carry, languages the game has and the mod doesn't, empty or
-    non-text values); colour codes cut short (U+00FF must be followed by 'c' and a colour character); literal
-    backslash sequences. Strings the mod leaves exactly as the game has them are not judged. It ends with the next
-    free id: counting up from next_string_id.txt (or one above the highest id below 65,536), skipping low 16 bits in
-    use, below 65,536.
-    Placeholders are compared with the game's text only for keys the game has; a new key can't be compared, so the
-    engine-filled ones (a %s the game supplies) are not checked. The rules come from Nugwa628/d2rAI-toolkit's notes
-    on build 93847 and are not read from the game itself. Classic .tbl tables are not checked here. No findings
-    means these checks passed, not that the strings work in game."""
+    """Check a mod's Diablo II: Resurrected string files against the game's own for mistakes that crash the game or
+    lose its text. Findings are errors (the notes this rests on say it crashes, loses records or collides), warnings
+    (probably unintended) and notes; checks marked heuristic are not from those notes.
+    Args: mod: the mod's data/local/lng/strings folder, a mod folder holding data/local/lng (its strings and
+    strings-legacy are both read), or .json files; a list of paths works. vanilla: the same for the game's own
+    strings, extracted from your install; give all of the files, since the check is only as complete as they are.
+    A next_string_id.txt beside the vanilla strings folder (or in data/local/lng above it) starts the search for
+    a free id. limit: findings shown, 1 to 1000 (default 100); the counts are always complete.
+    Checks: missing-keys (a mod file replaces the game's whole file of that name, so the game's keys it lacks
+    show as keys in game); placeholders (printf-style %d, %s, %+d, %1$s, %*d and the rest differing in number, order
+    or type from the game's string of the same key and language; a missing argument crashes if the game formats the
+    key itself, as it does for some; %% is a literal percent sign and takes no argument); ids (a new key, or an
+    override with a changed id, whose id shares its low 16 bits with another string, since the game matches ids by
+    their low 16 bits; ids above 65,535; a key with different ids in different files; an override whose id differs
+    from the game's); languages (strings missing a language field the mod's files carry, strings changed in enUS
+    that keep the game's text in another language, languages the game has and the mod doesn't, empty or non-text
+    values); duplicate keys the game's file doesn't have. Heuristics, reported as notes or warnings: colour codes
+    cut short, literal backslash sequences, positional and plain placeholders mixed, an override's changed id.
+    Keys are matched ignoring case, as the toolkit does; that isn't verified against the game. Strings the mod
+    leaves exactly as the game has them are not judged. It ends with the next free id, counting up from
+    next_string_id.txt (or one above the highest id below 65,536) and skipping low 16 bits in use.
+    Limits: only keys the game has can be compared, so the placeholders of a new key (and the ones the engine fills
+    in for it) aren't checked. The rules are Nugwa628/d2rAI-toolkit's notes on build 93847, not read from the game.
+    Classic .tbl tables aren't checked. No findings means these checks passed, not that the strings work in game."""
     limit = max(1, min(int(limit), 1000))
     mod_files, _ = _d2r_files(mod, "mod")
     game_files, start = _d2r_files(vanilla, "vanilla")

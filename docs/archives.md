@@ -51,39 +51,58 @@ library or written in Python here.
 
 ### Checking a mod's strings
 
-`check_strings(mod, vanilla)` takes the mod's `data/local/lng/strings` folder (or a mod folder holding it, or `.json`
-files) and the game's own, extracted from your install; the check is only as complete as the files you give for the
-game, so give them all. Strings are matched by key, ignoring case. Findings are errors (the sources say they crash
-or collide), warnings (probably unintended) and notes:
+`check_strings(mod, vanilla)` takes the mod's `data/local/lng/strings` folder, a mod folder holding `data/local/lng`
+(its `strings` and `strings-legacy` are both read, and a file in `strings-legacy` is compared with the game's
+`strings-legacy` file of that name), or `.json` files, and the game's own the same way, extracted from your install.
+The check is only as complete as the game files you give, so give them all. A `next_string_id.txt` beside the game's
+`strings` folder (or in `data/local/lng` above a `.json` file) starts the search for a free id.
 
-- **placeholders** (error): the game formats some strings itself (`%d`, `%s`, `%+d`, `%1$s`, and `%%` for a literal
-  percent sign, which takes no argument), so an override must keep the game's arguments in the game's order. A
-  changed `%s` count reads a missing argument and crashes the game. Each language is compared with the game's string
-  in the same language; a positional `%2$d` is compared by its position. Only keys the game has can be compared: a
-  new key's placeholders can't be checked, and neither can the ones the engine fills in for a new key.
-- **ids**: the game matches ids by their low 16 bits. A new key whose id has the low 16 bits of a game string, or of
-  another new string of the mod, is an error (an id of 4 x 65536 + 45 answers for string 45); an id above 65,535 that
-  collides with nothing is a warning; a key with different ids in different files is a warning (use one id for a key
-  in `strings/` and `strings-legacy/`). Ids that aren't whole numbers are errors.
-- **duplicate-key**: a key more often in a mod file than in the game's file of that name. The game has duplicates of
-  its own; the check only stops the mod adding more.
-- **languages**: strings missing a language field the mod's files carry, grouped per file, and languages the game's
-  files have but no string of the mod does (a note). A mod that overrides a key should fill all 13 (`enUS`, `zhTW`,
-  `deDE`, `esES`, `frFR`, `itIT`, `koKR`, `plPL`, `esMX`, `jaJP`, `ptBR`, `ruRU`, `zhCN`), or those clients see the
-  game's text. Empty values (when the game's isn't empty) and values that aren't text are reported too.
-- **colour-code**: a U+00FF not followed by `c` and a colour character (a code cut short). **escape** (note): a
-  literal backslash sequence such as `\n` in the text, which shows as typed; a single backslash in the JSON is a line
-  break.
-- **Next free id**: counted up from `next_string_id.txt` when one sits beside the game's `strings` folder (else one
-  above the highest id below 65,536), skipping every low 16 bits in use in the game's files given and in the mod, and
-  staying below 65,536.
+Findings are errors, warnings and notes. An **error** is something the notes this tool rests on say crashes, loses
+records or collides; a **warning** is probably unintended; a **note** is for information. Anything marked
+*heuristic* is this tool's judgement, not from those notes.
 
-A string the mod leaves exactly as the game has it isn't judged. A file that isn't valid JSON stops the run with its
-parse error, for the mod or for the game's. A mod's `strings-legacy` folder is a separate run.
+- **missing-keys** (error): a mod's file replaces the game's whole file of that name, so a key the game's file has
+  and the mod's lacks shows as its key in game. Grouped per file, with the first few keys.
+- **placeholders** (error): the game formats some strings itself (`%d`, `%s`, `%+d`, `%1$s`, `%*d`, and `%%` for a
+  literal percent sign, which takes no argument), so an override must keep the game's placeholders in the game's
+  order; if the game formats the key itself, a changed `%s` count reads a missing argument and crashes it. The
+  string is compared with the game's string of the same key and language; a positional `%2$d` is compared by its
+  position, and a `*` width or precision takes an argument of its own. The conversions are `s d i u o x X c f e E g
+  G a p n` (the notes name `%d %s %+d %%`; the rest are *heuristic*). A bare `%` followed by a space and a
+  conversion letter (`50% off`) reads as a placeholder, as printf would. Only keys the game has can be compared: a
+  new key's placeholders, and the ones the engine fills in for it, aren't checked.
+- **placeholders-mixed** (warning, *heuristic*): a string that has both positional (`%1$s`) and plain (`%s`)
+  placeholders, when the game's string doesn't.
+- **ids**: the game matches ids by their low 16 bits. A new key, or an override whose id changed, whose id has the
+  low 16 bits of a game string or of another string of the mod, is an error (an id of 4 x 65536 + 45 answers for
+  string 45); an id above 65,535 that collides with nothing is a warning; a key with different ids in different files
+  is a warning (use one id for a key in `strings/` and `strings-legacy/`). An override whose id differs from the
+  game's is a warning (*heuristic*). Ids that aren't whole numbers are errors.
+- **languages**: strings missing a language field the mod's files carry (grouped per file); strings changed in enUS
+  that keep the game's text in another language (the notes say to fill every language you support with your text, or
+  non-English clients show vanilla text that contradicts the mod); languages the game's files have and none of the
+  mod's strings do (a note); empty values when the game's isn't empty, and values that aren't text. The 13 fields are
+  `enUS`, `zhTW`, `deDE`, `esES`, `frFR`, `itIT`, `koKR`, `plPL`, `esMX`, `jaJP`, `ptBR`, `ruRU`, `zhCN`.
+- **duplicate-key** (note): a key more often in a mod file than in the game's file of that name. The game has
+  duplicates of its own; the notes say not to add more.
+- **colour-code** (note, *heuristic*, not from the sources): a U+00FF not followed by `c` and a colour character, a
+  code cut short. The shape of the code is as `archives_tbl` describes it; which colour characters are valid isn't
+  checked.
+- **escape** (note, *heuristic*, not from the sources): the string, once the JSON is read, holds a backslash followed
+  by `n`, `r`, `t`, `u`, `"`, `\` or `/`. That comes from a doubled backslash in the file (`\\n`) and shows as typed;
+  a single one (`\n` in the JSON) is the line break.
+- **Next free id**: counted up from `next_string_id.txt` when there is one (else one above the highest id below
+  65,536 in the game files given), skipping every low 16 bits in use in the game's files and in the mod, and staying
+  below 65,536.
+
+Keys are matched ignoring case. That is the convention of the toolkit the rules come from; it hasn't been verified
+against the game, so a key that differs from the game's only by case is treated as the same key. A string the mod
+leaves exactly as the game has it isn't judged. A file that isn't valid JSON stops the run with its parse error, for
+the mod or for the game's.
 
 The rules are from [Nugwa628/d2rAI-toolkit](https://github.com/Nugwa628/d2rAI-toolkit) (MIT licence), `modkit/strings.py`
-and `knowledge/strings.md`, observed on D2R build 93847; this tool does not read them from the game. The colour code is
-as `archives_tbl` documents it. The code is written here, not copied.
+and `knowledge/strings.md`, observed on D2R build 93847; this tool does not read them from the game. The code is
+written here, not copied.
 
 ### Limits
 
