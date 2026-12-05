@@ -92,6 +92,12 @@ The repository holds code only. It ships no game files, data tables or site cont
 - `frame_breakpoints`: a character's, form's or mercenary's FCR, FHR or FBR table.
 - `attack_speed`: frames per attack for a character, weapon and skill, and the IAS breakpoints.
 
+**Internals** (one function across game versions, from your own Ghidra output; see [docs/internals.md](docs/internals.md))
+
+- `function_across_versions`: a function's counterpart in other versions, with a confidence and the evidence. It declines rather than guesses, so many functions get no match.
+- `function_fingerprint`: what the index recorded for one function.
+- `function_index_status`: which versions are indexed.
+
 Groups beyond the calculator live in their own modules (`d2mcp/tools_<group>.py`) and read files at paths you give them, so a hosted server can leave them out with `groups=`.
 
 ## Install
