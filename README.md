@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="#tools"><img alt="48 tools" src="https://img.shields.io/badge/tools-48-8f3131?style=for-the-badge"></a>
+  <a href="#tools"><img alt="50 tools" src="https://img.shields.io/badge/tools-50-8f3131?style=for-the-badge"></a>
   <a href="https://github.com/diablo2org/D2-MCP/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/diablo2org/D2-MCP?style=for-the-badge&color=e0731f"></a>
   <a href="pyproject.toml"><img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-3776ab?style=for-the-badge"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2ea44f?style=for-the-badge"></a>
@@ -136,6 +136,11 @@ It offers every tool below except the mod check, archive, sprite and save tools,
 **Crash log** (Diablo II `D2YYMMDD.txt` crash logs; see [docs/crashlog.md](docs/crashlog.md))
 
 - `analyze_crash_log`: parse `UNHANDLED EXCEPTION` and `Halt` crash blocks from a log file or pasted text, resolve addresses against loaded modules, and diagnose common modding causes.
+
+**Maps** (Legacy Diablo II `.ds1` map presets and `.dt1` tile libraries; see [docs/maps.md](docs/maps.md))
+
+- `inspect_ds1`: inspect a `.ds1` map preset's version, dimensions, act, layer counts, DT1 references, grouped object counts, groups, and NPC paths (loose or inside an MPQ).
+- `inspect_dt1`: inspect a `.dt1` tile library's version, tile count, orientation breakdown, and per-tile header fields (loose or inside an MPQ).
 
 Groups beyond the calculator live in their own modules (`d2mcp/tools_<group>.py`) and read files at paths you give them, so a hosted server can leave them out with `groups=`.
 
