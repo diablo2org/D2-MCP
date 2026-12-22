@@ -520,3 +520,18 @@ def test_type_equivalence_with_a_cycle(tables):
 def test_hosted_server_leaves_saves_out():
     from d2mcp.server import LOCAL_FILE_GROUPS
     assert "saves" in LOCAL_FILE_GROUPS
+
+
+def test_hosted_server_offers_no_tool_that_takes_a_path(monkeypatch):
+    """A hosted server must not read its own disk for a caller, whatever groups are added later."""
+    import inspect
+
+    from d2mcp import tools
+    from d2mcp.server import http_groups
+    monkeypatch.delenv("D2MCP_GROUPS", raising=False)
+    for group in http_groups():
+        if group in tools.CORE_GROUPS:
+            continue
+        for f in __import__(f"d2mcp.tools_{group}", fromlist=["tools"]).tools():
+            taken = {"path", "levels_txt", "listfile", "out", "out_dir"} & set(inspect.signature(f).parameters)
+            assert not taken, (group, f.__name__, taken)

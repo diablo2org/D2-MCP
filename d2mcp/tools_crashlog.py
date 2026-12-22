@@ -20,7 +20,8 @@ def analyze_crash_log(path: str | None = None, text: str | None = None, levels_t
     (UNHANDLED EXCEPTION or Halt assertion), resolves fault addresses against the loaded module list, collects
     preceding 'Error opening file:' lines, and diagnoses known modding crashes (missing EntryFile loading screen,
     16-bit automap overflow, AutoMap.txt Cel1=-1, preset DS1 size mismatch vs Levels.txt, non-town LvlPrest
-    AutoMap=1, bad .tbl checksum, missing DT1/DS1/sprite). levels_txt: optional path to Levels.txt to name which
+    AutoMap=1, bad .tbl checksum, missing DT1/DS1/sprite). The rules that go by address or source line come from
+    1.13c: on another patch, treat those as a lead to check. levels_txt: optional path to Levels.txt to name which
     levels reference a missing EntryFile image. limit: max crashes shown (most recent first, default 20)."""
     try:
         has_path = isinstance(path, str) and bool(path.strip())

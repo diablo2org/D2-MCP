@@ -85,3 +85,10 @@ def test_missing_dt1_and_validation_errors(tmp_path):
     assert "not both" in tools_crashlog.analyze_crash_log(path="a", text="b")
     assert "No such file" in tools_crashlog.analyze_crash_log(path=str(tmp_path / "missing.txt"))
     assert "No Diablo II crash blocks" in tools_crashlog.analyze_crash_log(text="nothing here")
+
+
+def test_other_d2lang_crashes_are_not_blamed_on_a_string_table():
+    crash = crashlog.Crash(kind="exception", what="ACCESS_VIOLATION", module="D2Lang.dll", offset=0x1234)
+    assert crashlog.explain_crash(crash).cause == "unknown"
+    halt = crashlog.Crash(kind="halt", module="D2Lang.dll", line=1369)
+    assert crashlog.explain_crash(halt).cause == "unknown"

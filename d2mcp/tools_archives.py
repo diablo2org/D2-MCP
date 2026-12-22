@@ -489,6 +489,7 @@ def mpq_grep(path: str, query: str, pattern: str | None = None, case_sensitive: 
         truncated_matches = False
         skipped_binary = 0
         skipped_large = 0
+        unreadable = 0
 
         for m in candidates:
             if scanned >= max_files:
@@ -500,6 +501,7 @@ def mpq_grep(path: str, query: str, pattern: str | None = None, case_sensitive: 
             try:
                 head = archive.read(m, max_bytes=4096)[:4096]
             except (mpq.MpqError, CodecError):
+                unreadable += 1
                 continue
             if not _is_text(head):
                 skipped_binary += 1
@@ -508,6 +510,7 @@ def mpq_grep(path: str, query: str, pattern: str | None = None, case_sensitive: 
             try:
                 raw = archive.read(m)
             except (mpq.MpqError, CodecError):
+                unreadable += 1
                 continue
             text, _enc = _decode_text(raw)
             file_had_match = False
@@ -543,6 +546,8 @@ def mpq_grep(path: str, query: str, pattern: str | None = None, case_sensitive: 
             notes.append(f"skipped {skipped_binary:,} binary")
         if skipped_large:
             notes.append(f"skipped {skipped_large:,} >16 MB")
+        if unreadable:
+            notes.append(f"couldn't read {unreadable:,}")
         if truncated_matches:
             notes.append(f"stopped at limit={limit}")
         if truncated_files:

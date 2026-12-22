@@ -268,7 +268,10 @@ def explain_crash(crash: Crash, levels_with_entry: Callable[[str], list[str]] | 
             known=True,
         )
 
-    if "d2lang" in mod_lc or (halt and crash.line == 208 and crash.address is not None and crash.address < 0x01000000):
+    # 1.13c D2Lang: line 208 is the checksum check, 226 and 227 the entry offset checks after it. Its other halts
+    # aren't about the .tbl files.
+    if halt and (("d2lang" in mod_lc and crash.line in (208, 226, 227))
+                 or (crash.line == 208 and crash.address is not None and crash.address < 0x01000000)):
         return Explanation(
             cause="string_table",
             title="A string table (.tbl) is damaged or its CRC checksum is wrong",

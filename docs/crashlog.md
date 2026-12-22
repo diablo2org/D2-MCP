@@ -11,3 +11,5 @@
   - `LvlPrest.txt` `AutoMap = 1` on a non-town level,
   - damaged `.tbl` string table or wrong CRC-16 checksum in `D2Lang`,
   - missing `.dt1`, `.ds1`, `.dcc`/`.cof` sprite, or `.tbl` files.
+
+The rules that go by address or source line come from 1.13c; on another patch, treat those as a lead to check.

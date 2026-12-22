@@ -14,7 +14,7 @@ Always state which game version (e.g. `1.09d`, `1.13c`, `1.14d`, `d2r`) or archi
 ## Quick Tool Guide
 
 ### Archives & Game Files (local stdio server)
-- **Inspect / read MPQs:** `mpq_list`, `mpq_read`, `mpq_extract`, `mpq_create`
+- **Inspect / read MPQs:** `mpq_list`, `mpq_stat`, `mpq_read`, `mpq_grep`, `mpq_extract`, `mpq_create`
 - **Strings (`.tbl` and D2R JSON):** `read_strings`, `tbl_to_json`, `json_to_tbl`, `check_strings`
 - **Compiled `.bin` tables:** `bin_table_info`, `read_bin_table`
 
@@ -26,6 +26,7 @@ Always state which game version (e.g. `1.09d`, `1.13c`, `1.14d`, `d2r`) or archi
 ### Sprites & Animations (local stdio server)
 - `sprite_info`: directions, frames, sizes, offsets, COF layers and draw order
 - `sprite_to_png`: decode DC6/DCC frames or sheets to PNG
+- `cof_to_png`: composite a COF animation's layers to PNG
 - `png_to_dc6`, `png_to_dcc`: encode PNG frames back to DC6/DCC
 
 ### Source Code, Knowledge Base & Decomp
@@ -37,6 +38,10 @@ Always state which game version (e.g. `1.09d`, `1.13c`, `1.14d`, `d2r`) or archi
 - **Drops & combat:** `drop_chances`, `monster_stats`, `item_affixes`, `hit_chance`, `calculate`
 - **Breakpoints:** `frame_breakpoints`, `attack_speed`
 - **Character saves (local):** `inspect_save`
+
+### Maps & Crash Logs (local stdio server)
+- `inspect_ds1`, `inspect_dt1`: map presets and tile libraries
+- `analyze_crash_log`: explain a `D2YYMMDD.txt` crash log
 
 ## Best Practices
 - Prefer `read_game_data` / `search_game_data` / `lookup_column` over guessing table columns or patch mechanics from memory.
